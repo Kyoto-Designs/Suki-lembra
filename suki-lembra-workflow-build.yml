@@ -1,0 +1,79 @@
+name: Build SukiLembra IPA
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate icon and alarm sound
+        run: |
+          python3 - <<'PY'
+          import zlib, struct, os, math, wave
+          # Icone 1024 preto com sino rosa ASCII-ish (blocos)
+          d = 'SukiLembra/Assets.xcassets/AppIcon.appiconset'
+          os.makedirs(d, exist_ok=True)
+          open(d + '/Contents.json', 'w').write(
+            '{"images":[{"idiom":"iphone","size":"1024x1024","scale":"1x",'
+            '"filename":"AppIcon.png"}],"info":{"version":1,"author":"xcode"}}')
+          w = h = 1024
+          rows = []
+          for y in range(h):
+              row = bytearray(b'\x00')
+              for x in range(w):
+                  cx, cy = x - 512, y - 470
+                  bell = (cx*cx)/(300*300) + (cy*cy)/(340*340) < 1 and y < 760
+                  clapper = (x-512)**2 + (y-810)**2 < 70**2
+                  if bell or clapper:
+                      row += bytes([255, 111, 174, 255])
+                  else:
+                      row += bytes([0, 0, 0, 255])
+              rows.append(bytes(row))
+          def chunk(t, data):
+              return struct.pack('>I', len(data)) + t + data + struct.pack('>I', zlib.crc32(t + data) & 0xffffffff)
+          png = (b'\x89PNG\r\n\x1a\n'
+                 + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0))
+                 + chunk(b'IDAT', zlib.compress(b''.join(rows)))
+                 + chunk(b'IEND', b''))
+          open(d + '/AppIcon.png', 'wb').write(png)
+          # Som de alarme barulhento: sirene dois tons, 4s, volume alto
+          sr = 44100
+          with wave.open('SukiLembra/alarm.wav', 'wb') as f:
+              f.setnchannels(1); f.setsampwidth(2); f.setframerate(sr)
+              frames = bytearray()
+              for i in range(sr * 4):
+                  t = i / sr
+                  freq = 880 if int(t * 2) % 2 == 0 else 1174
+                  v = int(30000 * math.sin(2 * math.pi * freq * t))
+                  frames += struct.pack('<h', v)
+              f.writeframes(bytes(frames))
+          print('icon + alarm.wav ok')
+          PY
+      - name: Install XcodeGen and generate project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Build unsigned
+        run: >
+          xcodebuild -project SukiLembra.xcodeproj -scheme SukiLembra
+          -configuration Release -sdk iphoneos -derivedDataPath build
+          CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/SukiLembra.app Payload/
+          ls Payload/SukiLembra.app
+          zip -qr SukiLembra-unsigned.ipa Payload
+          ls -lh SukiLembra-unsigned.ipa
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create suki-lembra-${{ github.run_number }} SukiLembra-unsigned.ipa
+          --title "suki lembra unsigned IPA"
+          --notes "Unsigned IPA. Sign with KSign/AltStore."
+          || gh release upload suki-lembra-${{ github.run_number }} SukiLembra-unsigned.ipa --clobber
