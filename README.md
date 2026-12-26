@@ -8,7 +8,7 @@ App iOS de reminders do Pan, feito pela Natsuki.
 - Alarme barulhento: som próprio em loop, vibração repetindo, rajada de
   notificações a cada 60s (x10), `[snooze]` e `[feito]`
 - Sync com a Natsuki: o app baixa `reminders.json` deste repo
-  (`raw.githubusercontent.com/Kyoto-Designs/suki-lembra/main/reminders.json`)
+  (`raw.githubusercontent.com/Kyoto-Designs/Suki-lembra/main/reminders.json`)
   e mescla por id/updatedAt. Ela edita o arquivo, o app sincroniza ao abrir
   ou no botão `[sync]`.
 
