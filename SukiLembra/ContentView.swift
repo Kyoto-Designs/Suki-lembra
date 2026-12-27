@@ -28,34 +28,34 @@ extension View {
     @ViewBuilder
     func liquidGlass(_ shape: GlassShape, tint: Color? = nil, interactive: Bool = true) -> some View {
         if #available(iOS 26.0, *) {
-            var glass = Glass.regular
-            if let tint { glass = glass.tint(tint) }
-            if interactive { glass = glass.interactive() }
-            switch shape {
-            case .capsule:
-                self.glassEffect(glass, in: .capsule)
-            case .rounded(let radius):
-                self.glassEffect(glass, in: .rect(cornerRadius: radius))
-            case .circle:
-                self.glassEffect(glass, in: Circle())
-            }
+            self.glassEffect(glassValue(tint: tint, interactive: interactive),
+                             in: anyShape(shape))
         } else {
-            switch shape {
-            case .capsule:
-                self.background(.ultraThinMaterial, in: Capsule())
-                    .background(tint?.opacity(0.35) ?? .clear, in: Capsule())
-                    .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 1))
-            case .rounded(let radius):
-                self.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: radius))
-                    .background(tint?.opacity(0.35) ?? .clear, in: RoundedRectangle(cornerRadius: radius))
-                    .overlay(RoundedRectangle(cornerRadius: radius)
-                        .strokeBorder(.white.opacity(0.14), lineWidth: 1))
-            case .circle:
-                self.background(.ultraThinMaterial, in: Circle())
-                    .background(tint?.opacity(0.35) ?? .clear, in: Circle())
-                    .overlay(Circle().strokeBorder(.white.opacity(0.16), lineWidth: 1))
-            }
+            self.background(.ultraThinMaterial, in: anyShape(shape))
+                .background(tintColor(tint), in: anyShape(shape))
+                .overlay(anyShape(shape).strokeBorder(.white.opacity(0.15), lineWidth: 1))
         }
+    }
+
+    @available(iOS 26.0, *)
+    private func glassValue(tint: Color?, interactive: Bool) -> Glass {
+        var glass = Glass.regular
+        if let tint { glass = glass.tint(tint) }
+        if interactive { glass = glass.interactive() }
+        return glass
+    }
+
+    private func anyShape(_ shape: GlassShape) -> AnyShape {
+        switch shape {
+        case .capsule: return AnyShape(Capsule())
+        case .rounded(let radius): return AnyShape(RoundedRectangle(cornerRadius: radius))
+        case .circle: return AnyShape(Circle())
+        }
+    }
+
+    private func tintColor(_ tint: Color?) -> Color {
+        if let tint { return tint.opacity(0.35) }
+        return .clear
     }
 }
 
