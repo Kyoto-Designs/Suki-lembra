@@ -33,7 +33,7 @@ extension View {
         } else {
             self.background(.ultraThinMaterial, in: anyShape(shape))
                 .background(tintColor(tint), in: anyShape(shape))
-                .overlay(anyShape(shape).strokeBorder(.white.opacity(0.15), lineWidth: 1))
+                .overlay(anyShape(shape).stroke(.white.opacity(0.15), lineWidth: 1))
         }
     }
 
