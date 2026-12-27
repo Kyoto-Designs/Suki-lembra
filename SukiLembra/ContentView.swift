@@ -156,6 +156,9 @@ enum L {
         "afterLunch": ["pt": "depois do almoco", "en": "after lunch", "de": "nach dem Mittag", "it": "dopo pranzo", "es": "despues de comer"],
         "tomorrowMorning": ["pt": "amanha de manha", "en": "tomorrow morning", "de": "morgen frueh", "it": "domani mattina", "es": "manana por la manana"],
         "nextTime": ["pt": "proxima", "en": "next", "de": "naechste", "it": "prossima", "es": "proxima"],
+        "allClear": ["pt": "[ ALL CLEAR ]", "en": "[ ALL CLEAR ]", "de": "[ ALLES KLAR ]", "it": "[ TUTTO LIBERO ]", "es": "[ TODO LIBRE ]"],
+        "dayYours": ["pt": "o dia e teu.", "en": "your day is yours.", "de": "der Tag gehoert dir.", "it": "la giornata e tua.", "es": "el dia es tuyo."],
+        "preferences": ["pt": "PREFERENCIAS", "en": "PREFERENCES", "de": "EINSTELLUNGEN", "it": "PREFERENZE", "es": "PREFERENCIAS"],
         "guestSaved": ["pt": "salvo neste iPhone (sem conta)", "en": "saved on this iPhone (no account)", "de": "auf diesem iPhone gespeichert", "it": "salvato su questo iPhone", "es": "guardado en este iPhone"],
     ]
 }
@@ -1363,7 +1366,9 @@ struct LoginView: View {
                     .offset(y: appeared ? 0 : 14).opacity(appeared ? 1 : 0)
 
                 VStack(spacing: 12) {
-                    TextField(register ? prefs.t("user") : prefs.t("emailOrUser"), text: $email)
+                    TextField("", text: $email,
+                              prompt: Text(register ? prefs.t("user") : prefs.t("emailOrUser"))
+                                .foregroundStyle(.white.opacity(0.62)))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.emailAddress)
@@ -1372,7 +1377,9 @@ struct LoginView: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 18).frame(minHeight: 54)
                         .liquidGlass(.rounded(19), interactive: false)
-                    SecureField(prefs.t("pass"), text: $password)
+                    SecureField("", text: $password,
+                                prompt: Text(prefs.t("pass"))
+                                    .foregroundStyle(.white.opacity(0.62)))
                         .textContentType(register ? .newPassword : .password)
                         .font(.scaled(16, design: .monospaced))
                         .foregroundStyle(.white)
@@ -1431,11 +1438,11 @@ struct LoginView: View {
                     prefs.buzz()
                 } label: {
                     Text(register ? prefs.t("haveAccount") : prefs.t("firstTime"))
-                        .font(.scaled(13, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.7))
+                        .font(.scaled(13, weight: register ? .regular : .bold, design: .monospaced))
+                        .foregroundStyle(register ? .white.opacity(0.7) : .black)
                         .lineLimit(1).minimumScaleFactor(0.7)
-                        .padding(.horizontal, 16).frame(minHeight: 40)
-                        .liquidGlass(.capsule)
+                        .padding(.horizontal, 16).frame(minHeight: 42)
+                        .liquidGlass(.capsule, tint: register ? nil : prefs.accent.opacity(0.9))
                 }.buttonStyle(PressStyle(enabled: prefs.animations))
 
                 if !store.status.isEmpty {
@@ -1467,7 +1474,7 @@ struct LoginView: View {
     }
 
     private var langRow: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
             langChip(label: "SYS", selected: prefs.followSystemLang) {
                 prefs.followSystemLang = true
             }
@@ -1485,10 +1492,10 @@ struct LoginView: View {
             prefs.buzz()
         } label: {
             Text(label)
-                .font(.scaled(12, weight: .bold, design: .monospaced))
-                .foregroundStyle(selected ? .black : .white.opacity(0.6))
+                .font(.scaled(11, weight: .bold, design: .monospaced))
+                .foregroundStyle(selected ? .black : .white.opacity(0.65))
                 .lineLimit(1).minimumScaleFactor(0.6)
-                .frame(maxWidth: .infinity).frame(minHeight: 34)
+                .frame(maxWidth: .infinity).frame(minHeight: 28)
                 .liquidGlass(.capsule, tint: selected ? prefs.accent.opacity(0.9) : nil)
         }.buttonStyle(PressStyle(enabled: prefs.animations))
     }
@@ -1686,7 +1693,7 @@ struct HomeView: View {
             if !prefs.bio.trimmingCharacters(in: .whitespaces).isEmpty {
                 Text(prefs.bio)
                     .font(.scaled(11, design: .monospaced))
-                    .foregroundStyle(prefs.accent.opacity(0.9)).lineLimit(1)
+                    .foregroundStyle(.white.opacity(0.55)).lineLimit(1)
             }
         }
     }
@@ -1760,7 +1767,7 @@ struct HomeView: View {
                 .liquidGlass(.rounded(19), tint: palette[r.color % palette.count].opacity(0.4))
             VStack(alignment: .leading, spacing: 3) {
                 Text(prefs.t("next")).font(.scaled(10, weight: .semibold, design: .monospaced))
-                    .tracking(1.6).foregroundStyle(prefs.accent)
+                    .tracking(1.6).foregroundStyle(.white.opacity(0.45))
                 Text(r.title).font(.scaled(17, weight: .medium)).foregroundStyle(.white)
                     .lineLimit(2).minimumScaleFactor(0.8)
                 Text((r.note.isEmpty ? timeLabel(r.date) : "\(timeLabel(r.date)) · \(r.note)")
@@ -1778,12 +1785,21 @@ struct HomeView: View {
 
     private var emptyCard: some View {
         Button { goMake() } label: {
-            VStack(spacing: 6) {
-                Text(prefs.t("nothing")).font(.scaled(17, weight: .medium)).foregroundStyle(.white)
-                Text(prefs.t("createFirst")).font(.scaled(12, design: .monospaced)).foregroundStyle(prefs.accent)
+            VStack(spacing: 8) {
+                Text(prefs.t("allClear"))
+                    .font(.scaled(20, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.white)
+                Text(prefs.t("dayYours"))
+                    .font(.scaled(13, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.55))
+                Text(prefs.t("createFirst"))
+                    .font(.scaled(12, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 16).frame(minHeight: 40)
+                    .liquidGlass(.capsule, tint: prefs.accent.opacity(0.9))
+                    .padding(.top, 6)
             }
-            .frame(maxWidth: .infinity).padding(.vertical, 26)
-            .liquidGlass(.rounded(26))
+            .frame(maxWidth: .infinity).padding(.vertical, 30)
         }.buttonStyle(PressStyle(enabled: prefs.animations))
     }
 
@@ -1879,19 +1895,35 @@ struct MakeView: View {
     @State private var weekdays: Set<Int> = []
 
     var body: some View {
+        VStack(spacing: 10) {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
-                Text("[MAKE]").font(.scaled(22, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.white).padding(.top, 18)
-                TextField(prefs.t("what"), text: $title)
-                    .font(.scaled(17)).foregroundStyle(.white)
-                    .padding(.horizontal, 18).frame(minHeight: 56)
-                    .liquidGlass(.rounded(19), interactive: false)
-                TextField(prefs.t("note"), text: $note)
-                    .font(.scaled(15)).foregroundStyle(.white.opacity(0.9))
-                    .padding(.horizontal, 18).frame(minHeight: 48)
-                    .liquidGlass(.rounded(19), interactive: false)
+                Text("[MAKE]").font(.scaled(13, weight: .semibold, design: .monospaced))
+                    .tracking(1.6).foregroundStyle(.white.opacity(0.5)).padding(.top, 18)
+                // Titulo e a estrela: tipografia grande, sem capsula.
+                TextField("", text: $title, axis: .vertical,
+                          prompt: Text(prefs.t("what"))
+                            .foregroundStyle(.white.opacity(0.5)))
+                    .font(.scaled(30, weight: .semibold)).foregroundStyle(.white)
+                    .lineLimit(1...3)
+                    .padding(.vertical, 10)
+                Rectangle().fill(.white.opacity(0.18)).frame(height: 1)
+                // Nota discreta, secundaria.
+                TextField("", text: $note,
+                          prompt: Text(prefs.t("note"))
+                            .foregroundStyle(.white.opacity(0.45)))
+                    .font(.scaled(14)).foregroundStyle(.white.opacity(0.85))
+                    .padding(.vertical, 4)
 
+                VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(dateSummary)
+                        .font(.scaled(26, weight: .light, design: .rounded))
+                        .foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.6)
+                    Text(timeSummary)
+                        .font(.scaled(26, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(.white).lineLimit(1)
+                }
                 HStack(spacing: 8) {
                     quickChip(prefs.t("in5")) { date = Date().addingTimeInterval(300) }
                     quickChip(prefs.t("in1h")) { date = Date().addingTimeInterval(3600) }
@@ -1906,9 +1938,11 @@ struct MakeView: View {
                     .datePickerStyle(.compact)
                     .colorScheme(.dark)
                     .tint(prefs.accent)
-                    .padding(12)
+                    .labelsHidden()
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .liquidGlass(.rounded(22), interactive: false)
+                }
+                .padding(16)
+                .liquidGlass(.rounded(24), interactive: false)
 
                 sectionLabel(prefs.t("repeat"))
                 HStack(spacing: 8) {
@@ -1956,6 +1990,7 @@ struct MakeView: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
 
+                VStack(alignment: .leading, spacing: 12) {
                 sectionLabel(prefs.t("icon"))
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 8), spacing: 8) {
                     ForEach(reminderIcons, id: \.self) { name in
@@ -1988,6 +2023,16 @@ struct MakeView: View {
                     }
                 }
 
+                }
+                .padding(16)
+                .liquidGlass(.rounded(24), interactive: false)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 2)
+            .padding(.bottom, 12)
+        }
+        // Salvar sempre visivel, fora do scroll.
+        VStack(spacing: 6) {
                 Button {
                     let name = title.trimmingCharacters(in: .whitespaces)
                     guard !name.isEmpty else { return }
@@ -2013,18 +2058,28 @@ struct MakeView: View {
 
                 Text(store.loggedIn ? prefs.t("saveCloud") : prefs.t("guestSaved"))
                     .font(.scaled(11, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.45))
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 2)
-            .padding(.bottom, 12)
+                    .foregroundStyle(.white.opacity(0.5))
         }
+        .padding(.bottom, 4)
+        }
+    }
+
+    private var dateSummary: String {
+        let cal = Calendar.current
+        if cal.isDateInToday(date) { return prefs.t("today") }
+        if cal.isDateInTomorrow(date) { return prefs.t("tomorrow") }
+        let c = cal.dateComponents([.day, .month], from: date)
+        return "\(c.day ?? 1)/\(c.month ?? 1)"
+    }
+    private var timeSummary: String {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
     }
 
     private func sectionLabel(_ text: String) -> some View {
         Text(text.uppercased())
             .font(.scaled(10, weight: .semibold, design: .monospaced))
-            .tracking(1.6).foregroundStyle(prefs.accent)
+            .tracking(1.6).foregroundStyle(.white.opacity(0.45))
     }
 
     private func quickChip(_ label: String, action: @escaping () -> Void) -> some View {
@@ -2056,10 +2111,12 @@ struct SettingsView: View {
                     .foregroundStyle(.white).padding(.top, 18)
 
                 profileCard
+                groupHeader(prefs.t("preferences"))
                 languageCard
                 notifCard
                 appearanceCard
                 behaviorCard
+                groupHeader(prefs.t("account"))
                 accountCard
 
                 if !store.status.isEmpty {
@@ -2083,7 +2140,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 12) {
             sectionTitle(prefs.t("profile"))
             HStack(spacing: 14) {
-                AvatarView(prefs: prefs, size: 72)
+                AvatarView(prefs: prefs, size: 56)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(prefs.displayName.isEmpty
                          ? (store.username ?? prefs.t("noAccount"))
@@ -2206,7 +2263,7 @@ struct SettingsView: View {
                 .font(.scaled(11, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.45))
         }
-        .card(prefs)
+        .padding(.vertical, 4)
     }
     private func langButton(label: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button {
@@ -2235,7 +2292,7 @@ struct SettingsView: View {
                 prefs.buzz()
             }
         }
-        .card(prefs)
+        .padding(.vertical, 4)
     }
 
     private var appearanceCard: some View {
@@ -2264,7 +2321,7 @@ struct SettingsView: View {
             .padding(.horizontal, 14).frame(minHeight: 52)
             .liquidGlass(.rounded(17), interactive: false)
         }
-        .card(prefs)
+        .padding(.vertical, 4)
     }
 
     private var behaviorCard: some View {
@@ -2293,7 +2350,7 @@ struct SettingsView: View {
             toggleRow(prefs.t("liveAuto"), isOn: $prefs.liveAuto)
             settingButton("[ LIVE ACTIVITY ]", tint: nil, dark: false) { store.startLive() }
         }
-        .card(prefs)
+        .padding(.vertical, 4)
     }
 
     private var accountCard: some View {
@@ -2341,9 +2398,14 @@ struct SettingsView: View {
         .card(prefs)
     }
 
+    private func groupHeader(_ text: String) -> some View {
+        Text(text).font(.scaled(12, weight: .bold, design: .monospaced))
+            .tracking(2).foregroundStyle(.white.opacity(0.85))
+            .padding(.top, 14)
+    }
     private func sectionTitle(_ text: String) -> some View {
         Text(text).font(.scaled(10, weight: .semibold, design: .monospaced))
-            .tracking(1.6).foregroundStyle(prefs.accent)
+            .tracking(1.6).foregroundStyle(.white.opacity(0.45))
     }
 
     private func toggleRow(_ label: String, isOn: Binding<Bool>,
