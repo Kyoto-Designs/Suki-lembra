@@ -3,11 +3,15 @@ import Combine
 import UserNotifications
 import ActivityKit
 import PhotosUI
+import Security
 #if canImport(UIKit)
 import UIKit
 #endif
 
-// MARK: - [ Lembre ] 3.3 — blur gradual nas bordas do scroll,
+// MARK: - [ Lembre ] 3.4 — consolidacao: Keychain, recorrencia,
+// snooze inteligente, orbita meia-noite/atrasados, sync por ID com
+// tombstones + retry, guest local persistente separado da conta.
+// 3.3 — blur gradual nas bordas do scroll,
 // conta 100% servidor (logout limpa local), assinatura orbita do dia.
 // 3.2 — responsivo (safe area/Dynamic Type), conta
 // por email com codigo, foto de perfil, deletar conta, Sync simples.
@@ -143,6 +147,16 @@ enum L {
         "remaining": ["pt": "restam", "en": "left", "de": "uebrig", "it": "restano", "es": "quedan"],
         "allDone": ["pt": "tudo feito *", "en": "all done *", "de": "alles fertig *", "it": "tutto fatto *", "es": "todo hecho *"],
         "hello": ["pt": "ola", "en": "hi", "de": "hallo", "it": "ciao", "es": "hola"],
+        "repeat": ["pt": "REPETIR", "en": "REPEAT", "de": "WIEDERHOLEN", "it": "RIPETI", "es": "REPETIR"],
+        "once": ["pt": "uma vez", "en": "once", "de": "einmal", "it": "una volta", "es": "una vez"],
+        "daily": ["pt": "todo dia", "en": "every day", "de": "jeden Tag", "it": "ogni giorno", "es": "cada dia"],
+        "weekly": ["pt": "semanal", "en": "weekly", "de": "woechentlich", "it": "settimanale", "es": "semanal"],
+        "overdue": ["pt": "atrasado", "en": "overdue", "de": "ueberfaellig", "it": "in ritardo", "es": "atrasado"],
+        "now": ["pt": "agora", "en": "now", "de": "jetzt", "it": "ora", "es": "ahora"],
+        "afterLunch": ["pt": "depois do almoco", "en": "after lunch", "de": "nach dem Mittag", "it": "dopo pranzo", "es": "despues de comer"],
+        "tomorrowMorning": ["pt": "amanha de manha", "en": "tomorrow morning", "de": "morgen frueh", "it": "domani mattina", "es": "manana por la manana"],
+        "nextTime": ["pt": "proxima", "en": "next", "de": "naechste", "it": "prossima", "es": "proxima"],
+        "guestSaved": ["pt": "salvo neste iPhone (sem conta)", "en": "saved on this iPhone (no account)", "de": "auf diesem iPhone gespeichert", "it": "salvato su questo iPhone", "es": "guardado en este iPhone"],
     ]
 }
 
@@ -302,16 +316,50 @@ struct Reminder: Codable, Identifiable, Equatable {
     var color: Int = 0
     var icon: String = "cube"
     var updatedAt: Date = Date()
+    // 3.4: recorrencia + tombstone de exclusao (sync por ID)
+    var repeatRule: String = "none" // none | daily | weekly
+    var weekdays: [Int] = []        // 1=dom ... 7=sab (weekly)
+    var deleted: Bool = false
 
     init(id: String = UUID().uuidString, title: String, note: String = "",
          date: Date, done: Bool = false, color: Int = 0,
-         icon: String = "cube", updatedAt: Date = Date()) {
+         icon: String = "cube", updatedAt: Date = Date(),
+         repeatRule: String = "none", weekdays: [Int] = [], deleted: Bool = false) {
         self.id = id; self.title = title; self.note = note; self.date = date
         self.done = done; self.color = color; self.icon = icon; self.updatedAt = updatedAt
+        self.repeatRule = repeatRule; self.weekdays = weekdays; self.deleted = deleted
+    }
+
+    var isRecurring: Bool { repeatRule == "daily" || repeatRule == "weekly" }
+
+    /// Proxima ocorrencia depois de `from`, mantendo o horario local
+    /// (Calendar trata virada de dia/mes e horario de verao).
+    func nextOccurrence(after from: Date, calendar cal: Calendar = .current) -> Date? {
+        switch repeatRule {
+        case "daily":
+            var d = date
+            while d <= from {
+                guard let n = cal.date(byAdding: .day, value: 1, to: d) else { return nil }
+                d = n
+            }
+            return d
+        case "weekly":
+            let days = weekdays.isEmpty ? [cal.component(.weekday, from: date)] : weekdays
+            var d = date
+            for _ in 0..<370 {
+                if d > from && days.contains(cal.component(.weekday, from: d)) { return d }
+                guard let n = cal.date(byAdding: .day, value: 1, to: d) else { return nil }
+                d = n
+            }
+            return nil
+        default:
+            return nil
+        }
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, title, note, date, done, color, icon, updatedAt
+        case repeatRule, weekdays, deleted
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -323,6 +371,9 @@ struct Reminder: Codable, Identifiable, Equatable {
         color = try c.decodeIfPresent(Int.self, forKey: .color) ?? 0
         icon = try c.decodeIfPresent(String.self, forKey: .icon) ?? "cube"
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
+        repeatRule = try c.decodeIfPresent(String.self, forKey: .repeatRule) ?? "none"
+        weekdays = try c.decodeIfPresent([Int].self, forKey: .weekdays) ?? []
+        deleted = try c.decodeIfPresent(Bool.self, forKey: .deleted) ?? false
     }
 }
 
@@ -377,6 +428,45 @@ final class NotifDelegate: NSObject, UNUserNotificationCenterDelegate {
     }
 }
 
+// MARK: Keychain — token de sessao fora do UserDefaults (3.4)
+
+enum KeychainStore {
+    private static let service = "com.kyoto.sukilembra"
+    private static let account = "session-token"
+    static func save(_ value: String) {
+        delete()
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecValueData as String: Data(value.utf8),
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        SecItemAdd(query as CFDictionary, nil)
+    }
+    static func load() -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+    static func delete() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        SecItemDelete(query as CFDictionary)
+    }
+}
+
 // MARK: Store (local + Sync)
 
 @MainActor
@@ -393,28 +483,69 @@ final class Store: ObservableObject {
     weak var prefs: Prefs?
     private var toastTask: Task<Void, Never>?
 
+    private var cachedToken: String? = nil
+    private var tokenLoaded = false
     private var token: String? {
-        get { UserDefaults.standard.string(forKey: "lembre.token") }
-        set { if let newValue { UserDefaults.standard.set(newValue, forKey: "lembre.token") } else { UserDefaults.standard.removeObject(forKey: "lembre.token") } }
+        get {
+            if !tokenLoaded {
+                tokenLoaded = true
+                cachedToken = KeychainStore.load()
+                if cachedToken == nil,
+                   let legacy = UserDefaults.standard.string(forKey: "lembre.token") {
+                    // migracao 3.4: UserDefaults -> Keychain, apaga o antigo
+                    cachedToken = legacy
+                    KeychainStore.save(legacy)
+                }
+                UserDefaults.standard.removeObject(forKey: "lembre.token")
+            }
+            return cachedToken
+        }
+        set {
+            tokenLoaded = true
+            cachedToken = newValue
+            if let newValue { KeychainStore.save(newValue) } else { KeychainStore.delete() }
+            UserDefaults.standard.removeObject(forKey: "lembre.token")
+        }
     }
     private var pushTask: Task<Void, Never>?
 
-    private var fileURL: URL {
+    private var docsURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("lembre-reminders.json")
     }
+    private var fileURL: URL { docsURL.appendingPathComponent("lembre-reminders.json") }
+    // 3.4: guest tem arquivo PROPRIO, separado da conta. Sobrevive a
+    // fechar o app; login/logout nao tocam nele, conta nao vaza pra ele.
+    private var guestURL: URL { docsURL.appendingPathComponent("lembre-guest.json") }
+    private var guestProfileURL: URL { docsURL.appendingPathComponent("lembre-guest-profile.json") }
 
     init() {
-        // 3.3: lembretes de conta vem do servidor; arquivo local antigo
-        // e apagado pra nao vazar entre contas (guest = so memoria).
-        try? FileManager.default.removeItem(at: fileURL)
+        try? FileManager.default.removeItem(at: fileURL) // legado <=3.3
         reminders = []
+        if guest && !loggedIn { loadGuest() }
+    }
+
+    private func loadGuest() {
+        if let data = try? Data(contentsOf: guestURL),
+           let list = try? JSONDecoder.lembre.decode([Reminder].self, from: data) {
+            reminders = list.filter { !$0.deleted }
+            sort()
+        } else {
+            reminders = []
+        }
+    }
+    private func saveGuest() {
+        let visible = reminders.filter { !$0.deleted }
+        if let data = try? JSONEncoder.lembre.encode(visible) {
+            try? data.write(to: guestURL, options: [.atomic])
+        }
     }
 
     var loggedIn: Bool { username != nil && token != nil }
-    var next: Reminder? { reminders.first { !$0.done && $0.date > Date().addingTimeInterval(-3600) } }
-    var doneCount: Int { reminders.filter { $0.done }.count }
-    var pendingCount: Int { reminders.filter { !$0.done }.count }
+    var visible: [Reminder] { reminders.filter { !$0.deleted } }
+    // Atrasado continua sendo o "proximo" (destaque), nao some depois de 1h.
+    var next: Reminder? { visible.first { !$0.done } }
+    var doneCount: Int { visible.filter { $0.done }.count }
+    var pendingCount: Int { visible.filter { !$0.done }.count }
 
     private func sort() { reminders.sort { $0.date < $1.date } }
 
@@ -430,7 +561,7 @@ final class Store: ObservableObject {
 
     private func persist(push: Bool = true) {
         sort()
-        // sem arquivo local: servidor (logado) ou memoria (guest)
+        if guest && !loggedIn { saveGuest() }
         scheduleNotifications()
         updateBadge()
         if push && loggedIn { schedulePush() }
@@ -445,6 +576,22 @@ final class Store: ObservableObject {
 
     func toggle(_ r: Reminder) {
         guard let i = reminders.firstIndex(where: { $0.id == r.id }) else { return }
+        if !reminders[i].done && reminders[i].isRecurring {
+            // Recorrente feito = avanca pra proxima ocorrencia, nao encerra.
+            let title = reminders[i].title
+            if let nextDate = reminders[i].nextOccurrence(after: Date()) {
+                reminders[i].date = nextDate
+            }
+            reminders[i].updatedAt = Date()
+            persist()
+            celebrate += 1
+            prefs?.buzz(success: true)
+            let c = Calendar.current.dateComponents([.day, .month, .hour, .minute], from: reminders[i].date)
+            showToast("[ ✓ ] \(prefs?.t("taskDone") ?? "feito"): \(title) · \(prefs?.t("nextTime") ?? "proxima") \(c.day ?? 1)/\(c.month ?? 1) \(String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0))")
+            if prefs?.notifyDone != false { notifyDoneNow(title: title) }
+            updateLive()
+            return
+        }
         reminders[i].done.toggle(); reminders[i].updatedAt = Date()
         let nowDone = reminders[i].done
         let title = reminders[i].title
@@ -470,8 +617,26 @@ final class Store: ObservableObject {
         updateLive()
     }
 
+    /// Snooze inteligente: ate uma data (depois do almoco, amanha 9h...).
+    func snooze(_ r: Reminder, to date: Date, label: String) {
+        guard let i = reminders.firstIndex(where: { $0.id == r.id }) else { return }
+        reminders[i].date = date
+        reminders[i].done = false; reminders[i].updatedAt = Date(); persist()
+        prefs?.buzz()
+        showToast("[ z ] \(label): \(reminders[i].title)")
+        updateLive()
+    }
+
     func delete(_ r: Reminder) {
-        reminders.removeAll { $0.id == r.id }; persist()
+        // Tombstone (3.4): marca deleted em vez de sumir, pra exclusao
+        // sincronizar e nao ressuscitar de outro aparelho. Guest apaga de vez.
+        if loggedIn {
+            guard let i = reminders.firstIndex(where: { $0.id == r.id }) else { return }
+            reminders[i].deleted = true; reminders[i].updatedAt = Date()
+        } else {
+            reminders.removeAll { $0.id == r.id }
+        }
+        persist()
         prefs?.buzz()
         showToast("[ x ] \(prefs?.t("deleted") ?? "apagado"): \(r.title)")
         updateLive()
@@ -481,7 +646,7 @@ final class Store: ObservableObject {
 
     private struct AuthResponse: Decodable { var ok: Bool?; var token: String?; var username: String?; var email: String?; var error: String?; var code: String? }
     private struct DataResponse: Decodable { var reminders: [Reminder]?; var updatedAt: Double?; var error: String? }
-    private struct DataPayload: Encodable { var reminders: [Reminder] }
+    private struct DataPayload: Encodable { var merge: Bool; var reminders: [Reminder] }
 
     private func request(_ path: String, method: String, body: Data? = nil, auth: Bool = false) async throws -> Data {
         var req = URLRequest(url: URL(string: apiBase + path)!)
@@ -614,10 +779,53 @@ final class Store: ObservableObject {
         }
     }
     func pullProfile() async {
-        guard loggedIn, let prefs else { return }
+        guard loggedIn, prefs != nil else { return }
         guard let data = try? await request("/profile", method: "GET", auth: true),
               let prof = try? JSONDecoder().decode(ProfilePayload.self, from: data) else { return }
-        // Servidor e a verdade: aplica tudo (inclusive vazio/sem foto).
+        applyProfile(prof) // servidor e a verdade (inclusive vazio/sem foto)
+        reschedule()
+    }
+
+    func continueAsGuest() {
+        // Guest persistente e separado: carrega arquivo proprio (3.4).
+        prefs?.resetAccount()
+        loadGuest()
+        loadGuestProfile()
+        guest = true
+        UserDefaults.standard.set(true, forKey: "lembre.guest")
+        status = ""
+        persist(push: false)
+    }
+
+    /// Mudanca de perfil/configs: conta -> servidor; guest -> arquivo local.
+    func accountPrefsChanged() {
+        if loggedIn { scheduleProfilePush() }
+        else if guest { saveGuestProfile() }
+    }
+    private func saveGuestProfile() {
+        guard let prefs else { return }
+        let payload = ProfilePayload(displayName: prefs.displayName, bio: prefs.bio,
+                                     avatar: prefs.avatar, accentIdx: prefs.accentIdx,
+                                     photo: prefs.photoData?.base64EncodedString(),
+                                     settings: SettingsPayload(
+                                        notifyDue: prefs.notifyDue, haptics: prefs.haptics,
+                                        animations: prefs.animations, showSeconds: prefs.showSeconds,
+                                        hour24: prefs.hour24, snoozeMin: prefs.snoozeMin,
+                                        notifyDone: prefs.notifyDone, soundOn: prefs.soundOn,
+                                        badgeOn: prefs.badgeOn, showDone: prefs.showDone,
+                                        dust: prefs.dust, liveAuto: prefs.liveAuto))
+        if let data = try? JSONEncoder().encode(payload) {
+            try? data.write(to: guestProfileURL, options: [.atomic])
+        }
+    }
+    private func loadGuestProfile() {
+        guard let prefs,
+              let data = try? Data(contentsOf: guestProfileURL),
+              let prof = try? JSONDecoder().decode(ProfilePayload.self, from: data) else { return }
+        applyProfile(prof)
+    }
+    private func applyProfile(_ prof: ProfilePayload) {
+        guard let prefs else { return }
         prefs.applyingRemote = true
         prefs.displayName = prof.displayName ?? ""
         prefs.bio = prof.bio ?? ""
@@ -639,15 +847,6 @@ final class Store: ObservableObject {
             if let v = st.liveAuto { prefs.liveAuto = v }
         }
         prefs.applyingRemote = false
-        reschedule()
-    }
-
-    func continueAsGuest() {
-        prefs?.resetAccount(); reminders = []
-        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
-        guest = true
-        UserDefaults.standard.set(true, forKey: "lembre.guest")
-        status = ""
     }
 
     /// Limpa TODO rastro local da conta: perfil, configs, lembretes,
@@ -657,6 +856,7 @@ final class Store: ObservableObject {
         UserDefaults.standard.removeObject(forKey: "lembre.username")
         UserDefaults.standard.set(false, forKey: "lembre.guest")
         try? FileManager.default.removeItem(at: fileURL)
+        // arquivo guest NAO e tocado: e separado da conta (3.4)
         reminders = []
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
@@ -683,13 +883,7 @@ final class Store: ObservableObject {
             let resp = try JSONDecoder.lembre.decode(DataResponse.self, from: data)
             if let remote = resp.reminders {
                 if mergeLocal {
-                    var merged = remote
-                    for local in reminders {
-                        if let i = merged.firstIndex(where: { $0.id == local.id }) {
-                            if local.updatedAt > merged[i].updatedAt { merged[i] = local }
-                        } else { merged.append(local) }
-                    }
-                    reminders = merged
+                    reminders = Store.mergeByID(local: reminders, remote: remote)
                 } else {
                     reminders = remote
                 }
@@ -712,22 +906,52 @@ final class Store: ObservableObject {
         }
     }
 
+    /// Merge por ID: vence updatedAt mais nova; tombstone recente vence
+    /// copia antiga (exclusao nao ressuscita). Tombstone >90d e podado.
+    static func mergeByID(local: [Reminder], remote: [Reminder]) -> [Reminder] {
+        var byID: [String: Reminder] = [:]
+        for r in remote { byID[r.id] = r }
+        for r in local {
+            if let cur = byID[r.id] {
+                if r.updatedAt >= cur.updatedAt { byID[r.id] = r }
+            } else { byID[r.id] = r }
+        }
+        let cutoff = Date().addingTimeInterval(-90 * 24 * 3600)
+        return byID.values
+            .filter { !($0.deleted && $0.updatedAt < cutoff) }
+            .sorted { $0.date < $1.date }
+    }
+
     func pushNow() async {
         guard loggedIn else { return }
-        do {
-            let body = try JSONEncoder.lembre.encode(DataPayload(reminders: reminders))
-            _ = try await request("/data", method: "PUT", body: body, auth: true)
-            status = "Sync \u{2713}"
-        } catch {
-            status = "Sync \u{2717}"
+        // Retry com backoff (1s/2s/4s): rede falhando nao perde a mudanca;
+        // ela continua na lista local e o proximo persist tenta de novo.
+        for attempt in 0..<3 {
+            do {
+                let body = try JSONEncoder.lembre.encode(
+                    DataPayload(merge: true, reminders: reminders))
+                let data = try await request("/data", method: "PUT", body: body, auth: true)
+                if let resp = try? JSONDecoder.lembre.decode(DataResponse.self, from: data),
+                   let merged = resp.reminders {
+                    reminders = Store.mergeByID(local: reminders, remote: merged)
+                    persist(push: false)
+                }
+                status = "Sync \u{2713}"
+                return
+            } catch {
+                if attempt < 2 {
+                    try? await Task.sleep(nanoseconds: UInt64(1 << attempt) * 1_000_000_000)
+                }
+            }
         }
+        status = "Sync \u{2717}"
     }
 
     func syncNow() async {
         guard loggedIn else { status = "Sync: entra numa conta"; return }
         busy = true; defer { busy = false }
         await pullProfile()
-        await pull(mergeLocal: false)
+        await pull(mergeLocal: true)
         await pushNow()
     }
 
@@ -759,7 +983,7 @@ final class Store: ObservableObject {
         // Sincrono de proposito: remover async poderia apagar as novas.
         center.removeAllPendingNotificationRequests()
         guard prefs?.notifyDue != false else { updateBadge(); return }
-        for r in reminders where !r.done && r.date > Date().addingTimeInterval(-120) {
+        for r in reminders where !r.deleted && !r.done && r.date > Date().addingTimeInterval(-120) {
             let content = UNMutableNotificationContent()
             content.title = "[ Lembre ]"
             content.body = r.title
@@ -996,7 +1220,7 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .onAppear {
             store.prefs = prefs
-            prefs.onAccountChange = { [weak store] in store?.scheduleProfilePush() }
+            prefs.onAccountChange = { [weak store] in store?.accountPrefsChanged() }
             spin = true
             store.setupNotifications()
         }
@@ -1014,6 +1238,7 @@ struct ContentView: View {
         .task {
             store.prefs = prefs
             if store.loggedIn { await store.pullProfile(); await store.pull(mergeLocal: false) }
+            else if store.guest { store.continueAsGuest() }
         }
     }
 
@@ -1281,23 +1506,40 @@ struct OrbitDayView: View {
             let mins = Double(cal.component(.hour, from: ctx.date) * 60
                               + cal.component(.minute, from: ctx.date))
             let dayFrac = mins / 1440
-            let nextFrac: Double? = store.next.map {
-                let d = $0.date.timeIntervalSince(ctx.date)
-                return min(max(d / 86400, 0), 1)
-            }
+            let next = store.next
+            let delta = next.map { $0.date.timeIntervalSince(ctx.date) }
+            let overdue = (delta ?? 1) <= 0
             HStack(spacing: 16) {
                 ZStack {
                     Circle().stroke(.white.opacity(0.10), lineWidth: 5)
-                    if let nf = nextFrac {
-                        Circle()
-                            .trim(from: CGFloat(dayFrac), to: CGFloat(min(dayFrac + nf, 1)))
-                            .stroke(prefs.accent, style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                            .shadow(color: prefs.accent.opacity(0.55), radius: 6)
+                    // arco ate o proximo; atravessa meia-noite em 2 trechos (3.4)
+                    if let next, let delta {
+                        if overdue {
+                            // atrasado: arco do horario dele ate agora, vermelho
+                            let from = frac(of: next.date, cal: cal)
+                            arc(from: from, to: dayFrac, color: .red.opacity(0.85))
+                        } else if delta >= 86400 {
+                            Circle().stroke(prefs.accent.opacity(0.35), lineWidth: 5)
+                        } else {
+                            let endFrac = dayFrac + delta / 86400
+                            if endFrac <= 1 {
+                                arc(from: dayFrac, to: endFrac, color: prefs.accent)
+                            } else {
+                                arc(from: dayFrac, to: 1, color: prefs.accent)
+                                arc(from: 0, to: endFrac - 1, color: prefs.accent)
+                            }
+                        }
+                    }
+                    // pontos dos lembretes de hoje no anel
+                    ForEach(store.visible.filter { !$0.done && cal.isDateInToday($0.date) }) { r in
+                        Circle().fill(r.date <= ctx.date ? .red.opacity(0.9) : .white.opacity(0.85))
+                            .frame(width: 5, height: 5)
+                            .offset(y: -31)
+                            .rotationEffect(.degrees(frac(of: r.date, cal: cal) * 360))
                     }
                     Text("[ * ]")
                         .font(.scaled(13, weight: .bold, design: .monospaced))
-                        .foregroundStyle(prefs.accent)
+                        .foregroundStyle(overdue ? .red : prefs.accent)
                     Circle().fill(.white)
                         .frame(width: 7, height: 7)
                         .shadow(color: prefs.accent, radius: 5)
@@ -1308,7 +1550,7 @@ struct OrbitDayView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(nextLabel(ctx.date))
                         .font(.scaled(14, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(.white).lineLimit(2)
+                        .foregroundStyle(overdue ? .red.opacity(0.95) : .white).lineLimit(2)
                     Text("\(Int(dayFrac * 100))% do dia · [ * ]")
                         .font(.scaled(11, design: .monospaced))
                         .foregroundStyle(.white.opacity(0.5))
@@ -1320,13 +1562,47 @@ struct OrbitDayView: View {
             .animation(prefs.anim, value: store.next?.id)
         }
     }
+    private func frac(of date: Date, cal: Calendar) -> Double {
+        Double(cal.component(.hour, from: date) * 60 + cal.component(.minute, from: date)) / 1440
+    }
+    @ViewBuilder
+    private func arc(from: Double, to: Double, color: Color) -> some View {
+        if to > from {
+            Circle()
+                .trim(from: CGFloat(from), to: CGFloat(min(to, 1)))
+                .stroke(color, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .shadow(color: color.opacity(0.55), radius: 6)
+        } else {
+            // arco que cruza o topo (meia-noite / atrasado de ontem)
+            Circle()
+                .trim(from: CGFloat(from), to: 1)
+                .stroke(color, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .shadow(color: color.opacity(0.55), radius: 6)
+            Circle()
+                .trim(from: 0, to: CGFloat(max(to, 0.001)))
+                .stroke(color, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .shadow(color: color.opacity(0.55), radius: 6)
+        }
+    }
     private func nextLabel(_ now: Date) -> String {
         guard let n = store.next else { return prefs.t("allDone") }
         let d = n.date.timeIntervalSince(now)
-        if d <= 0 { return "agora: \(n.title)" }
+        if d <= 0 {
+            let late = -d
+            let h = Int(late) / 3600, m = (Int(late) % 3600) / 60
+            let when = h >= 24 ? "\(h / 24)d" : (h > 0 ? "\(h)h\(String(format: "%02d", m))" : "\(max(m, 1))min")
+            return "\(prefs.t("overdue")) \(when): \(n.title)"
+        }
+        if d >= 86400 {
+            return "em \(Int(d / 86400))d: \(n.title)"
+        }
         let h = Int(d) / 3600, m = (Int(d) % 3600) / 60
         let when = h > 0 ? "\(h)h\(String(format: "%02d", m))" : "\(max(m, 1))min"
-        return "em \(when): \(n.title)"
+        let tomorrow = Calendar.current.isDateInTomorrow(n.date) ? " · \(prefs.t("tomorrow"))" : ""
+        return "em \(when)\(tomorrow): \(n.title)"
     }
 }
 
@@ -1338,7 +1614,7 @@ struct HomeView: View {
     var goMake: () -> Void
 
     private var visibleRows: [Reminder] {
-        store.reminders.filter {
+        store.visible.filter {
             $0.id != store.next?.id && (prefs.showDone || !$0.done)
         }
     }
@@ -1356,8 +1632,26 @@ struct HomeView: View {
                         glassButton(prefs.t("doneBtn"), tint: prefs.accent.opacity(0.85), dark: true) {
                             withAnimation(prefs.anim) { store.toggle(next) }
                         }
-                        glassButton("[SNOOZE \(prefs.snoozeMin)]", tint: nil, dark: false) {
-                            withAnimation(prefs.anim) { store.snooze(next) }
+                        Menu {
+                            Button("5 min") { store.snooze(next, minutes: 5) }
+                            Button("15 min") { store.snooze(next, minutes: 15) }
+                            Button("1h") { store.snooze(next, minutes: 60) }
+                            Button(prefs.t("afterLunch")) {
+                                store.snooze(next, to: HomeView.afterLunch(),
+                                             label: prefs.t("afterLunch"))
+                            }
+                            Button(prefs.t("tomorrowMorning")) {
+                                store.snooze(next, to: HomeView.tomorrowMorning(),
+                                             label: prefs.t("tomorrowMorning"))
+                            }
+                        } label: {
+                            Text("[SNOOZE]")
+                                .font(.scaled(14, weight: .bold, design: .monospaced))
+                                .foregroundStyle(.white)
+                                .lineLimit(1).minimumScaleFactor(0.55)
+                                .padding(.horizontal, 6)
+                                .frame(maxWidth: .infinity).frame(minHeight: 50)
+                                .liquidGlass(.capsule)
                         }
                         glassButton(prefs.t("liveStart"), tint: nil, dark: false) {
                             store.startLive()
@@ -1398,7 +1692,7 @@ struct HomeView: View {
     }
 
     private var progressBar: some View {
-        let total = max(store.reminders.count, 1)
+        let total = max(store.visible.count, 1)
         let frac = Double(store.doneCount) / Double(total)
         return VStack(spacing: 6) {
             GeometryReader { geo in
@@ -1412,7 +1706,7 @@ struct HomeView: View {
             .animation(prefs.anim, value: frac)
             Text(store.pendingCount == 0 && store.doneCount > 0
                  ? prefs.t("allDone")
-                 : "\(store.doneCount)/\(store.reminders.count) \(prefs.t("taskDone")) · \(store.pendingCount) \(prefs.t("remaining"))")
+                 : "\(store.doneCount)/\(store.visible.count) \(prefs.t("taskDone")) · \(store.pendingCount) \(prefs.t("remaining"))")
                 .font(.scaled(11, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.5))
         }
@@ -1469,7 +1763,8 @@ struct HomeView: View {
                     .tracking(1.6).foregroundStyle(prefs.accent)
                 Text(r.title).font(.scaled(17, weight: .medium)).foregroundStyle(.white)
                     .lineLimit(2).minimumScaleFactor(0.8)
-                Text(r.note.isEmpty ? timeLabel(r.date) : "\(timeLabel(r.date)) · \(r.note)")
+                Text((r.note.isEmpty ? timeLabel(r.date) : "\(timeLabel(r.date)) · \(r.note)")
+                     + (r.isRecurring ? " · ↻ \(prefs.t(r.repeatRule))" : ""))
                     .font(.scaled(13)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
             }
             Spacer(minLength: 4)
@@ -1509,7 +1804,8 @@ struct HomeView: View {
                     .foregroundStyle(.white.opacity(r.done ? 0.4 : 0.92))
                     .strikethrough(r.done, color: prefs.accent)
                     .lineLimit(1).truncationMode(.tail)
-                Text(r.note.isEmpty ? timeLabel(r.date) : "\(timeLabel(r.date)) · \(r.note)")
+                Text((r.note.isEmpty ? timeLabel(r.date) : "\(timeLabel(r.date)) · \(r.note)")
+                     + (r.isRecurring ? " · ↻" : ""))
                     .font(.scaled(12)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
             }
             Spacer(minLength: 2)
@@ -1547,6 +1843,17 @@ struct HomeView: View {
         let h = prefs.hour24 ? h24 : ((h24 + 11) % 12) + 1
         return String(format: "%02d:%02d", h, c.minute ?? 0)
     }
+    static func afterLunch(now: Date = Date()) -> Date {
+        let cal = Calendar.current
+        var d = cal.date(bySettingHour: 13, minute: 0, second: 0, of: now) ?? now
+        if d <= now { d = cal.date(byAdding: .day, value: 1, to: d) ?? d }
+        return d
+    }
+    static func tomorrowMorning(now: Date = Date()) -> Date {
+        let cal = Calendar.current
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: now) ?? now
+        return cal.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) ?? tomorrow
+    }
     private func timeLabel(_ d: Date) -> String {
         let cal = Calendar.current
         if cal.isDateInToday(d) { return prefs.t("today") }
@@ -1568,6 +1875,8 @@ struct MakeView: View {
     @State private var date = Date().addingTimeInterval(3600)
     @State private var color = 0
     @State private var icon = "cube"
+    @State private var repeatRule = "none"
+    @State private var weekdays: Set<Int> = []
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -1600,6 +1909,52 @@ struct MakeView: View {
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .liquidGlass(.rounded(22), interactive: false)
+
+                sectionLabel(prefs.t("repeat"))
+                HStack(spacing: 8) {
+                    ForEach([("none", prefs.t("once")), ("daily", prefs.t("daily")),
+                             ("weekly", prefs.t("weekly"))], id: \.0) { rule, label in
+                        Button {
+                            withAnimation(prefs.anim) {
+                                repeatRule = rule
+                                if rule == "weekly" && weekdays.isEmpty {
+                                    weekdays = [Calendar.current.component(.weekday, from: date)]
+                                }
+                            }
+                            prefs.buzz()
+                        } label: {
+                            Text(label)
+                                .font(.scaled(12, weight: .bold, design: .monospaced))
+                                .foregroundStyle(repeatRule == rule ? .black : .white.opacity(0.75))
+                                .lineLimit(1).minimumScaleFactor(0.6)
+                                .frame(maxWidth: .infinity).frame(minHeight: 40)
+                                .liquidGlass(.capsule,
+                                             tint: repeatRule == rule ? prefs.accent.opacity(0.9) : nil)
+                        }.buttonStyle(PressStyle(enabled: prefs.animations))
+                    }
+                }
+                if repeatRule == "weekly" {
+                    HStack(spacing: 6) {
+                        ForEach(1...7, id: \.self) { day in
+                            Button {
+                                withAnimation(prefs.anim) {
+                                    if weekdays.contains(day) {
+                                        if weekdays.count > 1 { weekdays.remove(day) }
+                                    } else { weekdays.insert(day) }
+                                }
+                                prefs.buzz()
+                            } label: {
+                                Text(String(L.weekdays(prefs.effectiveLang)[day].prefix(1)))
+                                    .font(.scaled(12, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(weekdays.contains(day) ? .black : .white.opacity(0.65))
+                                    .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
+                                    .liquidGlass(.circle,
+                                                 tint: weekdays.contains(day) ? prefs.accent.opacity(0.9) : nil)
+                            }.buttonStyle(PressStyle(enabled: prefs.animations))
+                        }
+                    }
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
 
                 sectionLabel(prefs.t("icon"))
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 8), spacing: 8) {
@@ -1639,8 +1994,10 @@ struct MakeView: View {
                     store.requestNotifications()
                     store.add(Reminder(title: name,
                                        note: note.trimmingCharacters(in: .whitespaces),
-                                       date: date, color: color, icon: icon))
-                    title = ""; note = ""
+                                       date: date, color: color, icon: icon,
+                                       repeatRule: repeatRule,
+                                       weekdays: repeatRule == "weekly" ? Array(weekdays).sorted() : []))
+                    title = ""; note = ""; repeatRule = "none"; weekdays = []
                     done()
                 } label: {
                     Text(prefs.t("save"))
@@ -1654,7 +2011,7 @@ struct MakeView: View {
                 .opacity(title.trimmingCharacters(in: .whitespaces).isEmpty ? 0.45 : 1)
                 .animation(prefs.anim, value: title.isEmpty)
 
-                Text(store.loggedIn ? prefs.t("saveCloud") : prefs.t("saveLocal"))
+                Text(store.loggedIn ? prefs.t("saveCloud") : prefs.t("guestSaved"))
                     .font(.scaled(11, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.45))
             }
@@ -1710,7 +2067,7 @@ struct SettingsView: View {
                         .foregroundStyle(prefs.accent)
                 }
 
-                Text("[LBR] LEMBRE · 3.3\nfeito pra lembrar. [ * ]")
+                Text("[LBR] LEMBRE · 3.4\nfeito pra lembrar. [ * ]")
                     .font(.scaled(11, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.35))
                     .padding(.top, 10)
