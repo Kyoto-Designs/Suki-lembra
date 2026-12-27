@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import UserNotifications
 
 // MARK: - [ Lembre ] FINAL 3.0 — login + sync Cloudflare, relogio digital
