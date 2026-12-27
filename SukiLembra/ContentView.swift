@@ -37,7 +37,7 @@ extension View {
             case .rounded(let radius):
                 self.glassEffect(glass, in: .rect(cornerRadius: radius))
             case .circle:
-                self.glassEffect(glass, in: .circle)
+                self.glassEffect(glass, in: Circle())
             }
         } else {
             switch shape {
