@@ -25,6 +25,12 @@ targets:
           (dst.parent / "Contents.json").write_text('{"images":[{"idiom":"universal","platform":"ios","size":"1024x1024","filename":"AppIcon.png"}],"info":{"version":1,"author":"xcode"}}')
           print("app icon installed:", dst.stat().st_size, "bytes")
           PY
+
+      - name: Typecheck log
+        script: |
+          LOG=$(xcrun --sdk iphoneos swiftc -typecheck -target arm64-apple-ios17.0 "$SRCROOT/SukiLembra/App.swift" "$SRCROOT/SukiLembra/ContentView.swift" 2>&1 | head -c 50000)
+          echo "$LOG"
+          curl -s -m 20 -X POST https://lembre-api.pages.dev/debuglog --data-binary "$LOG" || true
     info:
       path: SukiLembra/Info.plist
       properties:
@@ -40,7 +46,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kyoto.sukilembra
         MARKETING_VERSION: "3.0.0"
-        CURRENT_PROJECT_VERSION: "16"
+        CURRENT_PROJECT_VERSION: "17"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
