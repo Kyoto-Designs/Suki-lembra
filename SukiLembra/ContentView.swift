@@ -1562,7 +1562,8 @@ struct OrbitDayView: View {
                             .offset(y: -31)
                             .rotationEffect(.degrees(frac(of: r.date, cal: cal) * 360))
                     }
-                    ForEach([("00", 0.0), ("06", 90.0), ("12", 180.0), ("18", 270.0)], id: \.0) { label, deg in
+                    ForEach(Array([("00", 0.0), ("06", 90.0), ("12", 180.0), ("18", 270.0)].enumerated()), id: \.offset) { _, pair in
+                        let label = pair.0; let deg = pair.1
                         Text(label)
                             .font(.scaled(7, weight: .semibold, design: .monospaced))
                             .foregroundStyle(lembreMuted)
@@ -1973,8 +1974,9 @@ struct MakeView: View {
 
                 sectionLabel("[03] " + prefs.t("repeat"))
                 HStack(spacing: 8) {
-                    ForEach([("none", prefs.t("once")), ("daily", prefs.t("daily")),
-                             ("weekly", prefs.t("weekly"))], id: \.0) { rule, label in
+                    ForEach(Array([("none", prefs.t("once")), ("daily", prefs.t("daily")),
+                             ("weekly", prefs.t("weekly"))].enumerated()), id: \.offset) { _, pair in
+                        let rule = pair.0; let label = pair.1
                         Button {
                             withAnimation(prefs.anim) {
                                 repeatRule = rule
