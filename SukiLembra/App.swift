@@ -1,9 +1,9 @@
 import SwiftUI
 
-// [ Lembre ] — UI-only test build.
-// Sem store, sem notificacoes, sem timers pesados: so a tela.
-// Otimizado: ASCII pre-computado 1x, relogio atualiza 1x/segundo,
-// animacoes so de transform (GPU), nada de Perlin por frame.
+// [ Lembre ] UI v2 — UI-only test build.
+// Tudo botao Liquid Glass oficial; linhas do relogio ASCII em tempo real
+// 1x/segundo com cache por segundo. Sem store, sem notificacoes,
+// sem Perlin por frame: leve, nao esquenta.
 @main
 struct SukiLembraApp: App {
     var body: some Scene {
