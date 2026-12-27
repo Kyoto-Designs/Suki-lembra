@@ -2,17 +2,18 @@ import SwiftUI
 import Combine
 import UserNotifications
 import ActivityKit
+import PhotosUI
 #if canImport(UIKit)
 import UIKit
 #endif
 
-// MARK: - [ Lembre ] 3.1 — perfil, 5 idiomas, notificacao de feito,
+// MARK: - [ Lembre ] 3.2 — responsivo (safe area/Dynamic Type), conta
+// por email com codigo, foto de perfil, deletar conta, Sync simples.
 // mais configs, animacoes leves, Live Activity. Login + MAKE (favoritos
 // do Pan) mantidos; tudo botao Liquid Glass oficial.
 // Performance: relogio 1x/s (so texto), fundo ASCII estatico 1x,
 // animacoes so transform/opacity, sync so quando muda. Nada por frame.
-// Backend: Cloudflare Pages + KV (lembre-api.pages.dev). Perfil/configs
-// ficam locais (backend guarda so lembretes) — honesto na tela.
+// Backend: lembre-api.pages.dev (Sync).
 
 private let apiBase = "https://lembre-api.pages.dev"
 
@@ -57,8 +58,21 @@ enum L {
         }
     }
     private static let dict: [String: [String: String]] = [
-        "tagline": ["pt": "teus lembretes, salvos na nuvem", "en": "your reminders, saved in the cloud", "de": "deine Erinnerungen, in der Cloud gespeichert", "it": "i tuoi promemoria, salvati nel cloud", "es": "tus recordatorios, guardados en la nube"],
-        "user": ["pt": "usuario", "en": "username", "de": "Benutzername", "it": "nome utente", "es": "usuario"],
+        "tagline": ["pt": "teus lembretes, sempre contigo", "en": "your reminders, always with you", "de": "deine Erinnerungen, immer dabei", "it": "i tuoi promemoria, sempre con te", "es": "tus recordatorios, siempre contigo"],
+        "user": ["pt": "email", "en": "email", "de": "E-Mail", "it": "email", "es": "email"],
+        "emailOrUser": ["pt": "email (ou usuario antigo)", "en": "email (or old username)", "de": "E-Mail (oder alter Name)", "it": "email (o vecchio nome)", "es": "email (o usuario antiguo)"],
+        "code": ["pt": "codigo de 6 digitos do email", "en": "6-digit code from email", "de": "6-stelliger Code aus der E-Mail", "it": "codice di 6 cifre via email", "es": "codigo de 6 digitos del email"],
+        "sendCode": ["pt": "[ ENVIAR CODIGO ]", "en": "[ SEND CODE ]", "de": "[ CODE SENDEN ]", "it": "[ INVIA CODICE ]", "es": "[ ENVIAR CODIGO ]"],
+        "verify": ["pt": "[ VERIFICAR E CRIAR ]", "en": "[ VERIFY + CREATE ]", "de": "[ PRUEFEN + ERSTELLEN ]", "it": "[ VERIFICA + CREA ]", "es": "[ VERIFICAR + CREAR ]"],
+        "codeSent": ["pt": "codigo enviado, confere teu email", "en": "code sent, check your email", "de": "Code gesendet, pruefe deine E-Mail", "it": "codice inviato, controlla email", "es": "codigo enviado, revisa tu email"],
+        "resend": ["pt": "reenviar codigo", "en": "resend code", "de": "Code erneut senden", "it": "reinvia codice", "es": "reenviar codigo"],
+        "systemLang": ["pt": "sistema", "en": "system", "de": "System", "it": "sistema", "es": "sistema"],
+        "notifyDue": ["pt": "avisar na hora da tarefa", "en": "notify at task time", "de": "zur Aufgabe melden", "it": "avvisa all'ora", "es": "avisar a la hora"],
+        "photo": ["pt": "[ FOTO DE PERFIL ]", "en": "[ PROFILE PHOTO ]", "de": "[ PROFILFOTO ]", "it": "[ FOTO PROFILO ]", "es": "[ FOTO DE PERFIL ]"],
+        "removePhoto": ["pt": "tirar foto", "en": "remove photo", "de": "Foto entfernen", "it": "rimuovi foto", "es": "quitar foto"],
+        "deleteAccount": ["pt": "[ DELETAR CONTA ]", "en": "[ DELETE ACCOUNT ]", "de": "[ KONTO LOESCHEN ]", "it": "[ ELIMINA ACCOUNT ]", "es": "[ ELIMINAR CUENTA ]"],
+        "deleteWarn": ["pt": "apaga conta, lembretes e perfil pra sempre. confirma com tua senha:", "en": "deletes account, reminders and profile forever. confirm with password:", "de": "loescht Konto, Erinnerungen und Profil fuer immer. Passwort bestaetigen:", "it": "elimina account, promemoria e profilo per sempre. conferma password:", "es": "elimina cuenta, recordatorios y perfil para siempre. confirma contrasena:"],
+        "cancel": ["pt": "[ CANCELAR ]", "en": "[ CANCEL ]", "de": "[ ABBRECHEN ]", "it": "[ ANNULLA ]", "es": "[ CANCELAR ]"],
         "pass": ["pt": "senha (min. 6)", "en": "password (min. 6)", "de": "Passwort (min. 6)", "it": "password (min. 6)", "es": "contrasena (min. 6)"],
         "enter": ["pt": "[ ENTRAR ]", "en": "[ LOG IN ]", "de": "[ ANMELDEN ]", "it": "[ ACCEDI ]", "es": "[ ENTRAR ]"],
         "create": ["pt": "[ CRIAR CONTA ]", "en": "[ CREATE ACCOUNT ]", "de": "[ KONTO ERSTELLEN ]", "it": "[ CREA ACCOUNT ]", "es": "[ CREAR CUENTA ]"],
@@ -76,7 +90,7 @@ enum L {
         "note": ["pt": "nota (opcional)", "en": "note (optional)", "de": "Notiz (optional)", "it": "nota (opzionale)", "es": "nota (opcional)"],
         "when": ["pt": "quando", "en": "when", "de": "wann", "it": "quando", "es": "cuando"],
         "save": ["pt": "[ SALVAR LEMBRETE ]", "en": "[ SAVE REMINDER ]", "de": "[ ERINNERUNG SPEICHERN ]", "it": "[ SALVA PROMEMORIA ]", "es": "[ GUARDAR RECORDATORIO ]"],
-        "saveCloud": ["pt": "salva local + nuvem da tua conta", "en": "saves local + your cloud account", "de": "speichert lokal + Cloud-Konto", "it": "salva locale + cloud del tuo account", "es": "guarda local + nube de tu cuenta"],
+        "saveCloud": ["pt": "Sync", "en": "Sync", "de": "Sync", "it": "Sync", "es": "Sync"],
         "saveLocal": ["pt": "salva so neste iPhone (sem conta)", "en": "saves only on this iPhone (no account)", "de": "speichert nur auf diesem iPhone", "it": "salva solo su questo iPhone", "es": "guarda solo en este iPhone"],
         "profile": ["pt": "PERFIL", "en": "PROFILE", "de": "PROFIL", "it": "PROFILO", "es": "PERFIL"],
         "displayName": ["pt": "nome de exibicao", "en": "display name", "de": "Anzeigename", "it": "nome visualizzato", "es": "nombre visible"],
@@ -103,13 +117,13 @@ enum L {
         "showDone": ["pt": "mostrar feitos", "en": "show done", "de": "Fertige zeigen", "it": "mostra fatti", "es": "mostrar hechos"],
         "liveAuto": ["pt": "Live Activity automatica", "en": "auto Live Activity", "de": "Live Activity automatisch", "it": "Live Activity automatica", "es": "Live Activity automatica"],
         "account": ["pt": "CONTA", "en": "ACCOUNT", "de": "KONTO", "it": "ACCOUNT", "es": "CUENTA"],
-        "syncNow": ["pt": "[ SINCRONIZAR AGORA ]", "en": "[ SYNC NOW ]", "de": "[ JETZT SYNCHRONISIEREN ]", "it": "[ SINCRONIZZA ORA ]", "es": "[ SINCRONIZAR AHORA ]"],
+        "syncNow": ["pt": "[ SYNC ]", "en": "[ SYNC ]", "de": "[ SYNC ]", "it": "[ SYNC ]", "es": "[ SYNC ]"],
         "logout": ["pt": "[ SAIR DA CONTA ]", "en": "[ LOG OUT ]", "de": "[ ABMELDEN ]", "it": "[ ESCI ]", "es": "[ SALIR ]"],
         "loginBtn": ["pt": "[ ENTRAR / CRIAR CONTA ]", "en": "[ LOG IN / CREATE ACCOUNT ]", "de": "[ ANMELDEN / KONTO ]", "it": "[ ACCEDI / CREA ACCOUNT ]", "es": "[ ENTRAR / CREAR CUENTA ]"],
         "noAccount": ["pt": "sem conta (local)", "en": "no account (local)", "de": "kein Konto (lokal)", "it": "nessun account (locale)", "es": "sin cuenta (local)"],
-        "cloudData": ["pt": "dados sincronizados na Cloudflare", "en": "data synced on Cloudflare", "de": "Daten auf Cloudflare synchronisiert", "it": "dati sincronizzati su Cloudflare", "es": "datos sincronizados en Cloudflare"],
+        "cloudData": ["pt": "Sync", "en": "Sync", "de": "Sync", "it": "Sync", "es": "Sync"],
         "localData": ["pt": "dados so neste aparelho", "en": "data only on this device", "de": "Daten nur auf diesem Geraet", "it": "dati solo su questo dispositivo", "es": "datos solo en este dispositivo"],
-        "profileLocal": ["pt": "perfil/configs ficam neste aparelho", "en": "profile/settings stay on this device", "de": "Profil/Einstellungen bleiben hier", "it": "profilo/impostazioni restano qui", "es": "perfil/ajustes quedan aqui"],
+        "profileLocal": ["pt": "Sync", "en": "Sync", "de": "Sync", "it": "Sync", "es": "Sync"],
         "quick": ["pt": "rapido", "en": "quick", "de": "schnell", "it": "rapido", "es": "rapido"],
         "in5": ["pt": "+5 min", "en": "+5 min", "de": "+5 Min", "it": "+5 min", "es": "+5 min"],
         "in1h": ["pt": "+1 hora", "en": "+1 hour", "de": "+1 Stunde", "it": "+1 ora", "es": "+1 hora"],
@@ -136,6 +150,9 @@ enum L {
 final class Prefs: ObservableObject {
     private let ud = UserDefaults.standard
     @Published var lang: Lang { didSet { ud.set(lang.rawValue, forKey: "lembre.lang") } }
+    @Published var followSystemLang: Bool { didSet { ud.set(followSystemLang, forKey: "lembre.followSystemLang") } }
+    @Published var photoData: Data? { didSet { ud.set(photoData, forKey: "lembre.photoData") } }
+    @Published var notifyDue: Bool { didSet { ud.set(notifyDue, forKey: "lembre.notifyDue") } }
     @Published var displayName: String { didSet { ud.set(displayName, forKey: "lembre.displayName") } }
     @Published var bio: String { didSet { ud.set(bio, forKey: "lembre.bio") } }
     @Published var avatar: String { didSet { ud.set(avatar, forKey: "lembre.avatar") } }
@@ -154,7 +171,11 @@ final class Prefs: ObservableObject {
 
     init() {
         let d = UserDefaults.standard
-        lang = Lang(rawValue: d.string(forKey: "lembre.lang") ?? "pt") ?? .pt
+        // Padrao: seguir o idioma do sistema (migracao 3.2 liga uma vez).
+        followSystemLang = d.object(forKey: "lembre.followSystemLang") as? Bool ?? true
+        lang = Lang(rawValue: d.string(forKey: "lembre.lang") ?? "") ?? Prefs.systemLang
+        photoData = d.data(forKey: "lembre.photoData")
+        notifyDue = d.object(forKey: "lembre.notifyDue") as? Bool ?? true
         displayName = d.string(forKey: "lembre.displayName") ?? ""
         bio = d.string(forKey: "lembre.bio") ?? ""
         avatar = d.string(forKey: "lembre.avatar") ?? "person.crop.circle"
@@ -172,9 +193,17 @@ final class Prefs: ObservableObject {
         liveAuto = d.object(forKey: "lembre.liveAuto") as? Bool ?? false
     }
 
+    static var systemLang: Lang {
+        for pref in Locale.preferredLanguages {
+            let code = String(pref.prefix(2)).lowercased()
+            if let l = Lang(rawValue: code) { return l }
+        }
+        return .en
+    }
+    var effectiveLang: Lang { followSystemLang ? Prefs.systemLang : lang }
     var accent: Color { palette[((accentIdx % palette.count) + palette.count) % palette.count] }
     var anim: Animation? { animations ? .snappy(duration: 0.32) : nil }
-    func t(_ key: String) -> String { L.t(key, lang) }
+    func t(_ key: String) -> String { L.t(key, effectiveLang) }
     func buzz(success: Bool = false) {
         guard haptics else { return }
         #if canImport(UIKit)
@@ -192,6 +221,19 @@ let avatarSymbols = ["person.crop.circle", "star.fill", "heart.fill", "moon.fill
                      "book.fill", "cup.and.saucer.fill", "cat.fill", "sparkles"]
 let reminderIcons = ["cube", "star", "heart", "book", "music.note",
                      "gamecontroller", "cup.and.saucer", "bolt"]
+
+// MARK: Dynamic Type — fonte que escala com o sistema (teto 1.6x)
+extension Font {
+    static func scaled(_ size: CGFloat, weight: Font.Weight = .regular,
+                       design: Font.Design = .default) -> Font {
+        #if canImport(UIKit)
+        let grown = UIFontMetrics.default.scaledValue(for: size)
+        return .system(size: min(grown, size * 1.6), weight: weight, design: design)
+        #else
+        return .system(size: size, weight: weight, design: design)
+        #endif
+    }
+}
 
 // MARK: Liquid Glass oficial
 
@@ -320,7 +362,7 @@ final class NotifDelegate: NSObject, UNUserNotificationCenterDelegate {
     }
 }
 
-// MARK: Store (local + Cloudflare sync)
+// MARK: Store (local + Sync)
 
 @MainActor
 final class Store: ObservableObject {
@@ -328,6 +370,7 @@ final class Store: ObservableObject {
     @Published var username: String? = UserDefaults.standard.string(forKey: "lembre.username")
     @Published var guest: Bool = UserDefaults.standard.bool(forKey: "lembre.guest")
     @Published var status: String = ""
+    @Published var awaitingCode = false
     @Published var busy = false
     @Published var toast: String? = nil
     @Published var celebrate = 0
@@ -424,7 +467,7 @@ final class Store: ObservableObject {
 
     // MARK: API
 
-    private struct AuthResponse: Decodable { var ok: Bool?; var token: String?; var username: String?; var error: String? }
+    private struct AuthResponse: Decodable { var ok: Bool?; var token: String?; var username: String?; var email: String?; var error: String?; var code: String? }
     private struct DataResponse: Decodable { var reminders: [Reminder]?; var updatedAt: Double?; var error: String? }
     private struct DataPayload: Encodable { var reminders: [Reminder] }
 
@@ -439,35 +482,120 @@ final class Store: ObservableObject {
         return data
     }
 
-    func auth(username rawUser: String, password: String, register: Bool) async {
-        let user = rawUser.trimmingCharacters(in: .whitespaces).lowercased()
-        guard user.count >= 3 else { status = "usuario: minimo 3 letras"; return }
+    private func finishAuth(token tok: String, name: String) async {
+        token = tok; username = name; guest = false; awaitingCode = false
+        UserDefaults.standard.set(name, forKey: "lembre.username")
+        UserDefaults.standard.set(false, forKey: "lembre.guest")
+        status = "Sync \u{2713}"
+        prefs?.buzz(success: true)
+        await pull(mergeLocal: true)
+        await pullProfile()
+        schedulePush()
+    }
+
+    /// Login: email (contas novas) ou usuario (contas antigas).
+    func login(identifier raw: String, password: String) async {
+        let id = raw.trimmingCharacters(in: .whitespaces).lowercased()
+        guard id.count >= 3 else { status = "email invalido"; return }
         guard password.count >= 6 else { status = "senha: minimo 6 caracteres"; return }
-        busy = true; status = register ? "criando conta..." : "entrando..."
+        busy = true; status = "..."
         defer { busy = false }
         do {
-            let body = try JSONSerialization.data(withJSONObject: ["username": user, "password": password])
-            let data = try await request(register ? "/register" : "/login", method: "POST", body: body)
+            let body = try JSONSerialization.data(withJSONObject: ["email": id, "username": id, "password": password])
+            let data = try await request("/login", method: "POST", body: body)
             let resp = try JSONDecoder().decode(AuthResponse.self, from: data)
             guard let tok = resp.token, let name = resp.username else {
                 status = resp.error ?? "nao deu, tenta de novo"; return
             }
-            token = tok; username = name; guest = false
-            UserDefaults.standard.set(name, forKey: "lembre.username")
-            UserDefaults.standard.set(false, forKey: "lembre.guest")
-            status = "\(prefs?.t("hello") ?? "ola"), \(name) *"
-            prefs?.buzz(success: true)
-            await pull(mergeLocal: true)
-            schedulePush()
-        } catch {
-            status = "sem conexao com a nuvem, tenta de novo"
+            await finishAuth(token: tok, name: name)
+        } catch { status = "sem conexao, tenta de novo" }
+    }
+
+    /// Criar conta passo 1: email unico + senha -> codigo por email.
+    func requestCode(email raw: String, password: String) async {
+        let email = raw.trimmingCharacters(in: .whitespaces).lowercased()
+        guard email.contains("@"), email.contains(".") else { status = "email invalido"; return }
+        guard password.count >= 6 else { status = "senha: minimo 6 caracteres"; return }
+        busy = true; status = "..."
+        defer { busy = false }
+        do {
+            let body = try JSONSerialization.data(withJSONObject: ["email": email, "password": password])
+            let data = try await request("/auth/request-code", method: "POST", body: body)
+            let resp = try JSONDecoder().decode(AuthResponse.self, from: data)
+            if resp.ok == true {
+                awaitingCode = true
+                status = prefs?.t("codeSent") ?? "codigo enviado"
+                prefs?.buzz(success: true)
+            } else {
+                status = resp.error ?? "nao deu, tenta de novo"
+            }
+        } catch { status = "sem conexao, tenta de novo" }
+    }
+
+    /// Criar conta passo 2: codigo de 6 digitos -> conta criada.
+    func verifyCode(email raw: String, code: String) async {
+        let email = raw.trimmingCharacters(in: .whitespaces).lowercased()
+        busy = true; status = "..."
+        defer { busy = false }
+        do {
+            let body = try JSONSerialization.data(withJSONObject: ["email": email, "code": code.trimmingCharacters(in: .whitespaces)])
+            let data = try await request("/auth/verify", method: "POST", body: body)
+            let resp = try JSONDecoder().decode(AuthResponse.self, from: data)
+            guard let tok = resp.token, let name = resp.username else {
+                status = resp.error ?? "codigo errado"; return
+            }
+            await finishAuth(token: tok, name: name)
+        } catch { status = "sem conexao, tenta de novo" }
+    }
+
+    /// Deletar conta pra sempre (servidor apaga conta+dados+perfil+sessoes).
+    func deleteAccount(password: String) async -> Bool {
+        guard loggedIn else { return false }
+        busy = true; defer { busy = false }
+        do {
+            let body = try JSONSerialization.data(withJSONObject: ["password": password])
+            let data = try await request("/account", method: "DELETE", body: body, auth: true)
+            let resp = try JSONDecoder().decode(AuthResponse.self, from: data)
+            guard resp.ok == true else { status = resp.error ?? "nao deu"; return false }
+            token = nil; username = nil; guest = false
+            UserDefaults.standard.removeObject(forKey: "lembre.username")
+            reminders = []; persist(push: false)
+            status = ""
+            return true
+        } catch { status = "sem conexao, tenta de novo"; return false }
+    }
+
+    // Perfil sincronizado (nome/bio/avatar/cor/foto pequena)
+    private struct ProfilePayload: Codable {
+        var displayName: String?; var bio: String?; var avatar: String?
+        var accentIdx: Int?; var photo: String?
+    }
+    func pushProfile() {
+        guard loggedIn, let prefs else { return }
+        Task {
+            let payload = ProfilePayload(displayName: prefs.displayName, bio: prefs.bio,
+                                         avatar: prefs.avatar, accentIdx: prefs.accentIdx,
+                                         photo: prefs.photoData?.base64EncodedString())
+            if let body = try? JSONEncoder().encode(payload) {
+                _ = try? await request("/profile", method: "PUT", body: body, auth: true)
+            }
         }
+    }
+    func pullProfile() async {
+        guard loggedIn, let prefs else { return }
+        guard let data = try? await request("/profile", method: "GET", auth: true),
+              let prof = try? JSONDecoder().decode(ProfilePayload.self, from: data) else { return }
+        if let v = prof.displayName, !v.isEmpty { prefs.displayName = v }
+        if let v = prof.bio, !v.isEmpty { prefs.bio = v }
+        if let v = prof.avatar, !v.isEmpty { prefs.avatar = v }
+        if let v = prof.accentIdx { prefs.accentIdx = v }
+        if let v = prof.photo, let d = Data(base64Encoded: v) { prefs.photoData = d }
     }
 
     func continueAsGuest() {
         guest = true
         UserDefaults.standard.set(true, forKey: "lembre.guest")
-        status = "modo local: dados so neste iPhone"
+        status = ""
     }
 
     func logout() {
@@ -475,7 +603,7 @@ final class Store: ObservableObject {
         token = nil; username = nil; guest = false
         UserDefaults.standard.removeObject(forKey: "lembre.username")
         UserDefaults.standard.set(false, forKey: "lembre.guest")
-        status = "saiu. dados locais continuam aqui"
+        status = ""
     }
 
     func pull(mergeLocal: Bool = false) async {
@@ -496,12 +624,12 @@ final class Store: ObservableObject {
                     reminders = remote
                 }
                 persist(push: false)
-                status = "sincronizado * \(reminders.count) lembretes"
+                status = "Sync \u{2713}"
             } else if let err = resp.error {
                 status = err
             }
         } catch {
-            status = "sync falhou, dados locais salvos"
+            status = "Sync \u{2717}"
         }
     }
 
@@ -519,14 +647,14 @@ final class Store: ObservableObject {
         do {
             let body = try JSONEncoder.lembre.encode(DataPayload(reminders: reminders))
             _ = try await request("/data", method: "PUT", body: body, auth: true)
-            status = "salvo na nuvem *"
+            status = "Sync \u{2713}"
         } catch {
-            status = "salvo local, nuvem depois"
+            status = "Sync \u{2717}"
         }
     }
 
     func syncNow() async {
-        guard loggedIn else { status = "entra numa conta pra sincronizar"; return }
+        guard loggedIn else { status = "Sync: entra numa conta"; return }
         busy = true; defer { busy = false }
         await pull(mergeLocal: true)
         await pushNow()
@@ -559,7 +687,8 @@ final class Store: ObservableObject {
         let center = UNUserNotificationCenter.current()
         // Sincrono de proposito: remover async poderia apagar as novas.
         center.removeAllPendingNotificationRequests()
-        for r in reminders where !r.done && r.date > Date() {
+        guard prefs?.notifyDue != false else { updateBadge(); return }
+        for r in reminders where !r.done && r.date > Date().addingTimeInterval(-120) {
             let content = UNMutableNotificationContent()
             content.title = "[ Lembre ]"
             content.body = r.title
@@ -568,9 +697,15 @@ final class Store: ObservableObject {
             content.interruptionLevel = .timeSensitive
             content.categoryIdentifier = "LEMBRE"
             content.threadIdentifier = "lembre"
-            let comps = Calendar.current.dateComponents(
-                [.year, .month, .day, .hour, .minute, .second], from: r.date)
-            let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+            let trigger: UNNotificationTrigger
+            if r.date <= Date() {
+                // Hora ja chegou (ex.: criada pra agora): avisa em 1s.
+                trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
+            } else {
+                let comps = Calendar.current.dateComponents(
+                    [.year, .month, .day, .hour, .minute, .second], from: r.date)
+                trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+            }
             center.add(UNNotificationRequest(identifier: r.id, content: content, trigger: trigger))
         }
     }
@@ -680,7 +815,7 @@ struct BurstView: View {
                 let angle = Double(i) / 20.0 * 2 * .pi
                 let dist: CGFloat = 70 + CGFloat((i * 37) % 60)
                 Text(chars[i % chars.count])
-                    .font(.system(size: 16, weight: .bold, design: .monospaced))
+                    .font(.scaled(16, weight: .bold, design: .monospaced))
                     .foregroundStyle(i % 3 == 0 ? .white : accent)
                     .offset(x: go ? cos(angle) * dist : 0,
                             y: go ? sin(angle) * dist - 40 : 0)
@@ -706,9 +841,11 @@ struct ContentView: View {
             Color.black.ignoresSafeArea()
             if prefs.dust > 0 {
                 Text(Dust.text)
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(.scaled(10, design: .monospaced))
                     .foregroundStyle(.white.opacity(prefs.dust == 1 ? 0.05 : 0.11))
                     .lineSpacing(2).fixedSize().allowsHitTesting(false)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
             }
 
             if !store.loggedIn && !store.guest {
@@ -734,7 +871,9 @@ struct ContentView: View {
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
                     homeBar
                 }
-                .padding(.horizontal, 24)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 10)
             }
@@ -752,17 +891,21 @@ struct ContentView: View {
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundStyle(prefs.accent)
                         Text(toast)
-                            .font(.system(size: 13, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.white).lineLimit(1)
+                            .font(.scaled(13, weight: .medium, design: .monospaced))
+                            .foregroundStyle(.white).lineLimit(2)
+                            .minimumScaleFactor(0.75)
                     }
-                    .padding(.horizontal, 18).frame(height: 46)
+                    .padding(.horizontal, 18).padding(.vertical, 10)
+                    .frame(maxWidth: 520)
                     .liquidGlass(.capsule, tint: prefs.accent.opacity(0.3), interactive: false)
+                    .padding(.horizontal, 16)
                     .padding(.bottom, 92)
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .allowsHitTesting(false)
             }
         }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .animation(prefs.anim, value: store.toast)
         .animation(prefs.anim, value: tab)
         .preferredColorScheme(.dark)
@@ -777,7 +920,7 @@ struct ContentView: View {
                 if burstID == new { burstID = 0 }
             }
         }
-        .onChange(of: prefs.lang) { _, _ in
+        .onChange(of: prefs.effectiveLang) { _, _ in
             store.setupNotifications()
             store.reschedule()
         }
@@ -791,25 +934,22 @@ struct ContentView: View {
         HStack {
             Button { withAnimation(prefs.anim) { tab = 0 }; prefs.buzz() } label: {
                 Text("[LBR]")
-                    .font(.system(size: 20, weight: .medium, design: .monospaced))
+                    .font(.scaled(20, weight: .medium, design: .monospaced))
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 16).frame(height: 44)
+                    .padding(.horizontal, 16).frame(minHeight: 44)
                     .liquidGlass(.capsule)
             }.buttonStyle(PressStyle(enabled: prefs.animations))
-            Spacer()
+            Spacer(minLength: 8)
             if !store.status.isEmpty {
                 Text(store.status)
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(.scaled(11, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.5))
-                    .lineLimit(1)
+                    .lineLimit(1).truncationMode(.tail)
+                    .layoutPriority(-1)
             }
             Button { withAnimation(prefs.anim) { tab = 1 }; prefs.buzz() } label: {
                 ZStack(alignment: .bottomTrailing) {
-                    Image(systemName: prefs.avatar)
-                        .font(.system(size: 24, weight: .light))
-                        .foregroundStyle(prefs.accent)
-                        .frame(width: 48, height: 48)
-                        .liquidGlass(.circle, tint: prefs.accent.opacity(0.25))
+                    AvatarView(prefs: prefs, size: 48)
                     Circle().fill(store.loggedIn ? prefs.accent : .red)
                         .frame(width: 10, height: 10)
                         .overlay(Circle().strokeBorder(.black, lineWidth: 1.5))
@@ -824,9 +964,10 @@ struct ContentView: View {
             ForEach(Array(["[HOME]", "[STNGS]", "[MAKE]"].enumerated()), id: \.offset) { i, label in
                 Button { withAnimation(prefs.anim) { tab = i }; prefs.buzz() } label: {
                     Text(label)
-                        .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                        .font(.scaled(14, weight: .semibold, design: .monospaced))
                         .foregroundStyle(tab == i ? .white : .white.opacity(0.45))
-                        .frame(maxWidth: .infinity).frame(height: 48)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .frame(maxWidth: .infinity).frame(minHeight: 48)
                         .liquidGlass(.capsule, tint: tab == i ? prefs.accent.opacity(0.4) : nil)
                 }.buttonStyle(PressStyle(enabled: prefs.animations))
             }
@@ -836,101 +977,181 @@ struct ContentView: View {
     }
 }
 
+struct AvatarView: View {
+    @ObservedObject var prefs: Prefs
+    var size: CGFloat
+    var body: some View {
+        Group {
+            if let data = prefs.photoData, let img = UIImage(data: data) {
+                Image(uiImage: img).resizable().scaledToFill()
+            } else {
+                Image(systemName: prefs.avatar)
+                    .font(.scaled(size * 0.5, weight: .light))
+                    .foregroundStyle(prefs.accent)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .liquidGlass(.circle, tint: prefs.accent.opacity(0.25))
+    }
+}
+
 // MARK: Login (favorito do Pan — mantido, + idiomas + entrada animada)
 
 struct LoginView: View {
     @ObservedObject var store: Store
     @ObservedObject var prefs: Prefs
-    @State private var username = ""
+    @State private var email = ""
     @State private var password = ""
+    @State private var code = ""
     @State private var register = false
     @State private var appeared = false
 
     var body: some View {
-        VStack(spacing: 18) {
-            HStack(spacing: 6) {
-                ForEach(Lang.allCases, id: \.self) { lang in
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 16) {
+                langRow
+                Spacer(minLength: 24)
+                Text("[ Lembre ]")
+                    .font(.scaled(34, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.white)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .offset(y: appeared ? 0 : 14).opacity(appeared ? 1 : 0)
+                Text(prefs.t("tagline"))
+                    .font(.scaled(13, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .multilineTextAlignment(.center)
+                    .offset(y: appeared ? 0 : 14).opacity(appeared ? 1 : 0)
+
+                VStack(spacing: 12) {
+                    TextField(register ? prefs.t("user") : prefs.t("emailOrUser"), text: $email)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.emailAddress)
+                        .textContentType(.emailAddress)
+                        .font(.scaled(16, design: .monospaced))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 18).frame(minHeight: 54)
+                        .liquidGlass(.rounded(19), interactive: false)
+                    SecureField(prefs.t("pass"), text: $password)
+                        .textContentType(register ? .newPassword : .password)
+                        .font(.scaled(16, design: .monospaced))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 18).frame(minHeight: 54)
+                        .liquidGlass(.rounded(19), interactive: false)
+                    if register && store.awaitingCode {
+                        TextField(prefs.t("code"), text: $code)
+                            .keyboardType(.numberPad)
+                            .textContentType(.oneTimeCode)
+                            .font(.scaled(20, weight: .bold, design: .monospaced))
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 18).frame(minHeight: 54)
+                            .liquidGlass(.rounded(19), tint: prefs.accent.opacity(0.25), interactive: false)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
+                }
+                .padding(.top, 8)
+                .offset(y: appeared ? 0 : 18).opacity(appeared ? 1 : 0)
+
+                Button {
+                    Task {
+                        if register && store.awaitingCode {
+                            await store.verifyCode(email: email, code: code)
+                        } else if register {
+                            await store.requestCode(email: email, password: password)
+                        } else {
+                            await store.login(identifier: email, password: password)
+                        }
+                    }
+                } label: {
+                    Text(store.busy ? "[ ... ]"
+                         : (register ? (store.awaitingCode ? prefs.t("verify") : prefs.t("sendCode"))
+                                     : prefs.t("enter")))
+                        .font(.scaled(15, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.black)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .frame(maxWidth: .infinity).frame(minHeight: 54)
+                        .liquidGlass(.capsule, tint: prefs.accent.opacity(0.9))
+                }.buttonStyle(PressStyle(enabled: prefs.animations)).disabled(store.busy)
+
+                if register && store.awaitingCode {
                     Button {
-                        withAnimation(prefs.anim) { prefs.lang = lang }
-                        prefs.buzz()
+                        Task { await store.requestCode(email: email, password: password) }
                     } label: {
-                        Text(lang.label)
-                            .font(.system(size: 12, weight: .bold, design: .monospaced))
-                            .foregroundStyle(prefs.lang == lang ? .black : .white.opacity(0.6))
-                            .frame(width: 46, height: 34)
-                            .liquidGlass(.capsule, tint: prefs.lang == lang ? prefs.accent.opacity(0.9) : nil)
+                        Text(prefs.t("resend"))
+                            .font(.scaled(13, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.7))
+                            .padding(.horizontal, 16).frame(minHeight: 40)
+                            .liquidGlass(.capsule)
                     }.buttonStyle(PressStyle(enabled: prefs.animations))
                 }
+
+                Button {
+                    withAnimation(prefs.anim) { register.toggle(); store.awaitingCode = false }
+                    prefs.buzz()
+                } label: {
+                    Text(register ? prefs.t("haveAccount") : prefs.t("firstTime"))
+                        .font(.scaled(13, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.7))
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                        .padding(.horizontal, 16).frame(minHeight: 40)
+                        .liquidGlass(.capsule)
+                }.buttonStyle(PressStyle(enabled: prefs.animations))
+
+                if !store.status.isEmpty {
+                    Text(store.status)
+                        .font(.scaled(12, design: .monospaced))
+                        .foregroundStyle(prefs.accent)
+                        .multilineTextAlignment(.center)
+                        .transition(.opacity)
+                }
+
+                Spacer(minLength: 24)
+                Button { store.continueAsGuest() } label: {
+                    Text(prefs.t("guest"))
+                        .font(.scaled(12, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.45))
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                        .padding(.horizontal, 14).frame(minHeight: 36)
+                        .liquidGlass(.capsule)
+                }.buttonStyle(PressStyle(enabled: prefs.animations))
             }
-            Spacer()
-            Text("[ Lembre ]")
-                .font(.system(size: 34, weight: .medium, design: .monospaced))
-                .foregroundStyle(.white)
-                .offset(y: appeared ? 0 : 14).opacity(appeared ? 1 : 0)
-            Text(prefs.t("tagline"))
-                .font(.system(size: 13, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.5))
-                .offset(y: appeared ? 0 : 14).opacity(appeared ? 1 : 0)
-
-            VStack(spacing: 12) {
-                TextField(prefs.t("user"), text: $username)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .font(.system(size: 16, design: .monospaced))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 18).frame(height: 54)
-                    .liquidGlass(.rounded(19), interactive: false)
-                SecureField(prefs.t("pass"), text: $password)
-                    .font(.system(size: 16, design: .monospaced))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 18).frame(height: 54)
-                    .liquidGlass(.rounded(19), interactive: false)
-            }
-            .padding(.top, 12)
-            .offset(y: appeared ? 0 : 18).opacity(appeared ? 1 : 0)
-
-            Button {
-                Task { await store.auth(username: username, password: password, register: register) }
-            } label: {
-                Text(store.busy ? "[ ... ]" : (register ? prefs.t("create") : prefs.t("enter")))
-                    .font(.system(size: 15, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.black)
-                    .frame(maxWidth: .infinity).frame(height: 54)
-                    .liquidGlass(.capsule, tint: prefs.accent.opacity(0.9))
-            }.buttonStyle(PressStyle(enabled: prefs.animations)).disabled(store.busy)
-
-            Button {
-                withAnimation(prefs.anim) { register.toggle() }
-                prefs.buzz()
-            } label: {
-                Text(register ? prefs.t("haveAccount") : prefs.t("firstTime"))
-                    .font(.system(size: 13, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.7))
-                    .padding(.horizontal, 16).frame(height: 40)
-                    .liquidGlass(.capsule)
-            }.buttonStyle(PressStyle(enabled: prefs.animations))
-
-            if !store.status.isEmpty {
-                Text(store.status)
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(prefs.accent)
-                    .multilineTextAlignment(.center)
-                    .transition(.opacity)
-            }
-
-            Spacer()
-            Button { store.continueAsGuest() } label: {
-                Text(prefs.t("guest"))
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.45))
-                    .padding(.horizontal, 14).frame(height: 36)
-                    .liquidGlass(.capsule)
-            }.buttonStyle(PressStyle(enabled: prefs.animations))
+            .frame(maxWidth: 480)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
         }
-        .padding(.horizontal, 28)
-        .padding(.vertical, 16)
         .animation(prefs.animations ? .snappy(duration: 0.55) : nil, value: appeared)
+        .animation(prefs.anim, value: store.awaitingCode)
         .onAppear { appeared = true }
+    }
+
+    private var langRow: some View {
+        HStack(spacing: 6) {
+            langChip(label: "SYS", selected: prefs.followSystemLang) {
+                prefs.followSystemLang = true
+            }
+            ForEach(Lang.allCases, id: \.self) { lang in
+                langChip(label: lang.label,
+                         selected: !prefs.followSystemLang && prefs.lang == lang) {
+                    prefs.lang = lang; prefs.followSystemLang = false
+                }
+            }
+        }
+    }
+    private func langChip(label: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(prefs.anim) { action() }
+            prefs.buzz()
+        } label: {
+            Text(label)
+                .font(.scaled(12, weight: .bold, design: .monospaced))
+                .foregroundStyle(selected ? .black : .white.opacity(0.6))
+                .lineLimit(1).minimumScaleFactor(0.6)
+                .frame(maxWidth: .infinity).frame(minHeight: 34)
+                .liquidGlass(.capsule, tint: selected ? prefs.accent.opacity(0.9) : nil)
+        }.buttonStyle(PressStyle(enabled: prefs.animations))
     }
 }
 
@@ -965,7 +1186,6 @@ struct HomeView: View {
                         glassButton(prefs.t("liveStart"), tint: nil, dark: false) {
                             store.startLive()
                         }
-                        .frame(width: 92)
                     }
                 } else {
                     emptyCard
@@ -979,6 +1199,8 @@ struct HomeView: View {
                 }
                 Color.clear.frame(height: 8)
             }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 2)
         }
     }
 
@@ -988,11 +1210,12 @@ struct HomeView: View {
         let name = prefs.displayName.trimmingCharacters(in: .whitespaces)
         return VStack(spacing: 2) {
             Text(name.isEmpty ? "\(prefs.t(key)) *" : "\(prefs.t(key)), \(name) *")
-                .font(.system(size: 15, weight: .medium, design: .monospaced))
+                .font(.scaled(15, weight: .medium, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.85))
+                .multilineTextAlignment(.center).lineLimit(2)
             if !prefs.bio.trimmingCharacters(in: .whitespaces).isEmpty {
                 Text(prefs.bio)
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(.scaled(11, design: .monospaced))
                     .foregroundStyle(prefs.accent.opacity(0.9)).lineLimit(1)
             }
         }
@@ -1014,7 +1237,7 @@ struct HomeView: View {
             Text(store.pendingCount == 0 && store.doneCount > 0
                  ? prefs.t("allDone")
                  : "\(store.doneCount)/\(store.reminders.count) \(prefs.t("taskDone")) · \(store.pendingCount) \(prefs.t("remaining"))")
-                .font(.system(size: 11, design: .monospaced))
+                .font(.scaled(11, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.5))
         }
         .padding(.horizontal, 4)
@@ -1028,24 +1251,25 @@ struct HomeView: View {
             VStack(spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text(String(format: "%02d:%02d", hShown, c.minute ?? 0))
-                        .font(.system(size: 68, weight: .light, design: .rounded))
+                        .font(.scaled(68, weight: .light, design: .rounded))
                         .foregroundStyle(.white)
+                        .lineLimit(1).minimumScaleFactor(0.45)
                         .contentTransition(.numericText())
                     if prefs.showSeconds {
                         Text(String(format: "%02d", c.second ?? 0))
-                            .font(.system(size: 26, weight: .light, design: .monospaced))
+                            .font(.scaled(26, weight: .light, design: .monospaced))
                             .foregroundStyle(prefs.accent)
                             .contentTransition(.numericText())
                     }
                     if !prefs.hour24 {
                         Text(h24 < 12 ? "AM" : "PM")
-                            .font(.system(size: 15, weight: .medium, design: .monospaced))
+                            .font(.scaled(15, weight: .medium, design: .monospaced))
                             .foregroundStyle(.white.opacity(0.55))
                     }
                 }
                 .animation(prefs.animations ? .snappy(duration: 0.3) : nil, value: c.second)
                 Text(dayLabel(weekday: c.weekday ?? 1, day: c.day ?? 1, month: c.month ?? 1))
-                    .font(.system(size: 12, design: .monospaced))
+                    .font(.scaled(12, design: .monospaced))
                     .tracking(1.4)
                     .foregroundStyle(.white.opacity(0.5))
             }
@@ -1053,27 +1277,28 @@ struct HomeView: View {
     }
 
     private func dayLabel(weekday: Int, day: Int, month: Int) -> String {
-        let names = L.weekdays(prefs.lang)
+        let names = L.weekdays(prefs.effectiveLang)
         return "\(names[min(max(weekday, 1), 7)]) · \(day)/\(month)"
     }
 
     private func nextCard(_ r: Reminder) -> some View {
         HStack(spacing: 14) {
             Image(systemName: r.icon)
-                .font(.system(size: 24, weight: .light))
+                .font(.scaled(24, weight: .light))
                 .foregroundStyle(.white)
                 .frame(width: 58, height: 58)
                 .liquidGlass(.rounded(19), tint: palette[r.color % palette.count].opacity(0.4))
             VStack(alignment: .leading, spacing: 3) {
-                Text(prefs.t("next")).font(.system(size: 10, weight: .semibold, design: .monospaced))
+                Text(prefs.t("next")).font(.scaled(10, weight: .semibold, design: .monospaced))
                     .tracking(1.6).foregroundStyle(prefs.accent)
-                Text(r.title).font(.system(size: 17, weight: .medium)).foregroundStyle(.white)
+                Text(r.title).font(.scaled(17, weight: .medium)).foregroundStyle(.white)
+                    .lineLimit(2).minimumScaleFactor(0.8)
                 Text(r.note.isEmpty ? timeLabel(r.date) : "\(timeLabel(r.date)) · \(r.note)")
-                    .font(.system(size: 13)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                    .font(.scaled(13)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
             }
-            Spacer()
+            Spacer(minLength: 4)
             Text(shortTime(r.date))
-                .font(.system(size: 20, weight: .light, design: .rounded))
+                .font(.scaled(20, weight: .light, design: .rounded))
                 .foregroundStyle(.white)
         }
         .padding(16)
@@ -1083,8 +1308,8 @@ struct HomeView: View {
     private var emptyCard: some View {
         Button { goMake() } label: {
             VStack(spacing: 6) {
-                Text(prefs.t("nothing")).font(.system(size: 17, weight: .medium)).foregroundStyle(.white)
-                Text(prefs.t("createFirst")).font(.system(size: 12, design: .monospaced)).foregroundStyle(prefs.accent)
+                Text(prefs.t("nothing")).font(.scaled(17, weight: .medium)).foregroundStyle(.white)
+                Text(prefs.t("createFirst")).font(.scaled(12, design: .monospaced)).foregroundStyle(prefs.accent)
             }
             .frame(maxWidth: .infinity).padding(.vertical, 26)
             .liquidGlass(.rounded(26))
@@ -1095,7 +1320,7 @@ struct HomeView: View {
         HStack(spacing: 12) {
             Button { withAnimation(prefs.anim) { store.toggle(r) } } label: {
                 Image(systemName: r.done ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 20, weight: .light))
+                    .font(.scaled(20, weight: .light))
                     .foregroundStyle(r.done ? prefs.accent : .white.opacity(0.6))
                     .symbolEffect(.bounce, value: r.done)
                     .frame(width: 40, height: 40)
@@ -1104,34 +1329,38 @@ struct HomeView: View {
             RoundedRectangle(cornerRadius: 2)
                 .fill(palette[r.color % palette.count]).frame(width: 3, height: 26)
             VStack(alignment: .leading, spacing: 1) {
-                Text(r.title).font(.system(size: 16))
+                Text(r.title).font(.scaled(16))
                     .foregroundStyle(.white.opacity(r.done ? 0.4 : 0.92))
                     .strikethrough(r.done, color: prefs.accent)
+                    .lineLimit(1).truncationMode(.tail)
                 Text(r.note.isEmpty ? timeLabel(r.date) : "\(timeLabel(r.date)) · \(r.note)")
-                    .font(.system(size: 12)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
+                    .font(.scaled(12)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
             }
-            Spacer()
+            Spacer(minLength: 2)
             Image(systemName: r.icon)
-                .font(.system(size: 13, weight: .light))
+                .font(.scaled(13, weight: .light))
                 .foregroundStyle(.white.opacity(0.4))
-            Text(shortTime(r.date)).font(.system(size: 15, design: .monospaced))
+            Text(shortTime(r.date)).font(.scaled(15, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.55))
+                .lineLimit(1).fixedSize(horizontal: true, vertical: false)
             Button { withAnimation(prefs.anim) { store.delete(r) } } label: {
-                Text("[x]").font(.system(size: 12, design: .monospaced))
+                Text("[x]").font(.scaled(12, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.5))
                     .frame(width: 38, height: 38)
                     .liquidGlass(.circle)
             }.buttonStyle(PressStyle(enabled: prefs.animations))
         }
-        .padding(.horizontal, 12).frame(height: 60)
+        .padding(.horizontal, 10).padding(.vertical, 6).frame(minHeight: 60)
         .liquidGlass(.rounded(19), interactive: false)
     }
 
     private func glassButton(_ label: String, tint: Color?, dark: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(label).font(.system(size: 14, weight: .bold, design: .monospaced))
+            Text(label).font(.scaled(14, weight: .bold, design: .monospaced))
                 .foregroundStyle(dark ? .black : .white)
-                .frame(maxWidth: .infinity).frame(height: 50)
+                .lineLimit(1).minimumScaleFactor(0.55)
+                .padding(.horizontal, 6)
+                .frame(maxWidth: .infinity).frame(minHeight: 50)
                 .liquidGlass(.capsule, tint: tint)
         }.buttonStyle(PressStyle(enabled: prefs.animations))
     }
@@ -1167,15 +1396,15 @@ struct MakeView: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
-                Text("[MAKE]").font(.system(size: 22, weight: .medium, design: .monospaced))
+                Text("[MAKE]").font(.scaled(22, weight: .medium, design: .monospaced))
                     .foregroundStyle(.white).padding(.top, 18)
                 TextField(prefs.t("what"), text: $title)
-                    .font(.system(size: 17)).foregroundStyle(.white)
-                    .padding(.horizontal, 18).frame(height: 56)
+                    .font(.scaled(17)).foregroundStyle(.white)
+                    .padding(.horizontal, 18).frame(minHeight: 56)
                     .liquidGlass(.rounded(19), interactive: false)
                 TextField(prefs.t("note"), text: $note)
-                    .font(.system(size: 15)).foregroundStyle(.white.opacity(0.9))
-                    .padding(.horizontal, 18).frame(height: 48)
+                    .font(.scaled(15)).foregroundStyle(.white.opacity(0.9))
+                    .padding(.horizontal, 18).frame(minHeight: 48)
                     .liquidGlass(.rounded(19), interactive: false)
 
                 HStack(spacing: 8) {
@@ -1193,35 +1422,36 @@ struct MakeView: View {
                     .colorScheme(.dark)
                     .tint(prefs.accent)
                     .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .liquidGlass(.rounded(22), interactive: false)
 
                 sectionLabel(prefs.t("icon"))
-                HStack(spacing: 8) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 8), spacing: 8) {
                     ForEach(reminderIcons, id: \.self) { name in
                         Button {
                             withAnimation(prefs.anim) { icon = name }
                             prefs.buzz()
                         } label: {
                             Image(systemName: name)
-                                .font(.system(size: 17, weight: .light))
+                                .font(.scaled(17, weight: .light))
                                 .foregroundStyle(icon == name ? .black : .white.opacity(0.75))
-                                .frame(width: 40, height: 40)
+                                .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
                                 .liquidGlass(.circle, tint: icon == name ? prefs.accent.opacity(0.9) : nil)
                         }.buttonStyle(PressStyle(enabled: prefs.animations))
                     }
                 }
 
                 sectionLabel(prefs.t("color"))
-                HStack(spacing: 10) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 8), spacing: 8) {
                     ForEach(palette.indices, id: \.self) { i in
                         Button {
                             withAnimation(prefs.anim) { color = i }
                             prefs.buzz()
                         } label: {
-                            Circle().fill(palette[i]).frame(width: 30, height: 30)
+                            Circle().fill(palette[i]).frame(width: 26, height: 26)
                                 .overlay(Circle().strokeBorder(.white, lineWidth: color == i ? 2 : 0))
                                 .scaleEffect(color == i && prefs.animations ? 1.12 : 1)
-                                .frame(width: 40, height: 40)
+                                .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
                                 .liquidGlass(.circle, tint: color == i ? palette[i].opacity(0.45) : nil)
                         }.buttonStyle(PressStyle(enabled: prefs.animations))
                     }
@@ -1238,33 +1468,40 @@ struct MakeView: View {
                     done()
                 } label: {
                     Text(prefs.t("save"))
-                        .font(.system(size: 15, weight: .bold, design: .monospaced))
+                        .font(.scaled(15, weight: .bold, design: .monospaced))
                         .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity).frame(height: 54)
+                        .lineLimit(1).minimumScaleFactor(0.55)
+                        .padding(.horizontal, 8)
+                        .frame(maxWidth: .infinity).frame(minHeight: 54)
                         .liquidGlass(.capsule, tint: prefs.accent.opacity(0.9))
                 }.buttonStyle(PressStyle(enabled: prefs.animations))
                 .opacity(title.trimmingCharacters(in: .whitespaces).isEmpty ? 0.45 : 1)
                 .animation(prefs.anim, value: title.isEmpty)
 
                 Text(store.loggedIn ? prefs.t("saveCloud") : prefs.t("saveLocal"))
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(.scaled(11, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.45))
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 2)
+            .padding(.bottom, 12)
         }
     }
 
     private func sectionLabel(_ text: String) -> some View {
         Text(text.uppercased())
-            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+            .font(.scaled(10, weight: .semibold, design: .monospaced))
             .tracking(1.6).foregroundStyle(prefs.accent)
     }
 
     private func quickChip(_ label: String, action: @escaping () -> Void) -> some View {
         Button { withAnimation(prefs.anim) { action() }; prefs.buzz() } label: {
             Text(label)
-                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                .font(.scaled(12, weight: .semibold, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.85))
-                .padding(.horizontal, 14).frame(height: 38)
+                .lineLimit(1).minimumScaleFactor(0.6)
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity).frame(minHeight: 38)
                 .liquidGlass(.capsule)
         }.buttonStyle(PressStyle(enabled: prefs.animations))
     }
@@ -1275,11 +1512,14 @@ struct MakeView: View {
 struct SettingsView: View {
     @ObservedObject var store: Store
     @ObservedObject var prefs: Prefs
+    @State private var photoItem: PhotosPickerItem?
+    @State private var confirmingDelete = false
+    @State private var deletePassword = ""
 
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
-                Text("[STNGS]").font(.system(size: 22, weight: .medium, design: .monospaced))
+                Text("[STNGS]").font(.scaled(22, weight: .medium, design: .monospaced))
                     .foregroundStyle(.white).padding(.top, 18)
 
                 profileCard
@@ -1290,16 +1530,18 @@ struct SettingsView: View {
                 accountCard
 
                 if !store.status.isEmpty {
-                    Text(store.status).font(.system(size: 12, design: .monospaced))
+                    Text(store.status).font(.scaled(12, design: .monospaced))
                         .foregroundStyle(prefs.accent)
                 }
 
-                Text("[LBR] LEMBRE · 3.1\nfeito pra lembrar.")
-                    .font(.system(size: 11, design: .monospaced))
+                Text("[LBR] LEMBRE · 3.2\nfeito pra lembrar.")
+                    .font(.scaled(11, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.35))
                     .padding(.top, 10)
                 Color.clear.frame(height: 8)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 2)
         }
     }
 
@@ -1308,72 +1550,106 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 12) {
             sectionTitle(prefs.t("profile"))
             HStack(spacing: 14) {
-                Image(systemName: prefs.avatar)
-                    .font(.system(size: 34, weight: .light))
-                    .foregroundStyle(prefs.accent)
-                    .frame(width: 72, height: 72)
-                    .liquidGlass(.circle, tint: prefs.accent.opacity(0.3))
+                AvatarView(prefs: prefs, size: 72)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(prefs.displayName.isEmpty
-                         ? (store.username.map { "@\($0)" } ?? prefs.t("noAccount"))
+                         ? (store.username ?? prefs.t("noAccount"))
                          : prefs.displayName)
-                        .font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
-                    Text(store.username.map { "@\($0)" } ?? prefs.t("noAccount"))
-                        .font(.system(size: 12, design: .monospaced))
+                        .font(.scaled(18, weight: .semibold)).foregroundStyle(.white)
+                    Text(store.username ?? prefs.t("noAccount"))
+                        .font(.scaled(12, design: .monospaced))
                         .foregroundStyle(.white.opacity(0.5))
+                        .lineLimit(1).truncationMode(.middle)
                     if !prefs.bio.isEmpty {
-                        Text(prefs.bio).font(.system(size: 12))
+                        Text(prefs.bio).font(.scaled(12))
                             .foregroundStyle(prefs.accent.opacity(0.9)).lineLimit(1)
                     }
                 }
                 Spacer()
             }
             TextField(prefs.t("displayName"), text: $prefs.displayName)
-                .font(.system(size: 15)).foregroundStyle(.white)
-                .padding(.horizontal, 16).frame(height: 48)
+                .onSubmit { store.pushProfile() }
+                .font(.scaled(15)).foregroundStyle(.white)
+                .padding(.horizontal, 16).frame(minHeight: 48)
                 .liquidGlass(.rounded(17), interactive: false)
             TextField(prefs.t("bio"), text: $prefs.bio)
-                .font(.system(size: 14)).foregroundStyle(.white.opacity(0.9))
-                .padding(.horizontal, 16).frame(height: 44)
+                .onSubmit { store.pushProfile() }
+                .font(.scaled(14)).foregroundStyle(.white.opacity(0.9))
+                .padding(.horizontal, 16).frame(minHeight: 44)
                 .liquidGlass(.rounded(17), interactive: false)
 
+            HStack(spacing: 8) {
+                PhotosPicker(selection: $photoItem, matching: .images) {
+                    Text(prefs.t("photo"))
+                        .font(.scaled(13, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.white)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .frame(maxWidth: .infinity).frame(minHeight: 44)
+                        .liquidGlass(.capsule)
+                }
+                if prefs.photoData != nil {
+                    Button {
+                        prefs.photoData = nil; store.pushProfile(); prefs.buzz()
+                    } label: {
+                        Text(prefs.t("removePhoto"))
+                            .font(.scaled(12, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.65))
+                            .lineLimit(1).minimumScaleFactor(0.6)
+                            .padding(.horizontal, 12).frame(minHeight: 44)
+                            .liquidGlass(.capsule)
+                    }.buttonStyle(PressStyle(enabled: prefs.animations))
+                }
+            }
+            .onChange(of: photoItem) { _, item in
+                guard let item else { return }
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self),
+                       let img = UIImage(data: data) {
+                        prefs.photoData = img.lembreJPEG(maxSide: 512)
+                        store.pushProfile(); prefs.buzz(success: true)
+                    }
+                }
+            }
+
             Text(prefs.t("avatar").uppercased())
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .font(.scaled(10, weight: .semibold, design: .monospaced))
                 .tracking(1.4).foregroundStyle(.white.opacity(0.5))
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 8) {
                 ForEach(avatarSymbols, id: \.self) { name in
                     Button {
-                        withAnimation(prefs.anim) { prefs.avatar = name }
+                        withAnimation(prefs.anim) { prefs.avatar = name; prefs.photoData = nil }
+                        store.pushProfile()
                         prefs.buzz()
                     } label: {
                         Image(systemName: name)
-                            .font(.system(size: 18, weight: .light))
+                            .font(.scaled(18, weight: .light))
                             .foregroundStyle(prefs.avatar == name ? .black : .white.opacity(0.75))
-                            .frame(maxWidth: .infinity).frame(height: 44)
+                            .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
                             .liquidGlass(.circle, tint: prefs.avatar == name ? prefs.accent.opacity(0.9) : nil)
                     }.buttonStyle(PressStyle(enabled: prefs.animations))
                 }
             }
 
             Text(prefs.t("accent").uppercased())
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .font(.scaled(10, weight: .semibold, design: .monospaced))
                 .tracking(1.4).foregroundStyle(.white.opacity(0.5))
-            HStack(spacing: 10) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 8), spacing: 8) {
                 ForEach(palette.indices, id: \.self) { i in
                     Button {
                         withAnimation(prefs.anim) { prefs.accentIdx = i }
+                        store.pushProfile()
                         prefs.buzz()
                     } label: {
-                        Circle().fill(palette[i]).frame(width: 28, height: 28)
+                        Circle().fill(palette[i]).frame(width: 24, height: 24)
                             .overlay(Circle().strokeBorder(.white, lineWidth: prefs.accentIdx == i ? 2 : 0))
                             .scaleEffect(prefs.accentIdx == i && prefs.animations ? 1.15 : 1)
-                            .frame(width: 38, height: 38)
+                            .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
                             .liquidGlass(.circle, tint: prefs.accentIdx == i ? palette[i].opacity(0.45) : nil)
                     }.buttonStyle(PressStyle(enabled: prefs.animations))
                 }
             }
             Text(prefs.t("profileLocal"))
-                .font(.system(size: 10, design: .monospaced))
+                .font(.scaled(10, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.35))
         }
         .card(prefs)
@@ -1382,30 +1658,42 @@ struct SettingsView: View {
     private var languageCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             sectionTitle(prefs.t("language"))
-            HStack(spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                langButton(label: "SYS · " + prefs.t("systemLang"), selected: prefs.followSystemLang) {
+                    prefs.followSystemLang = true
+                }
                 ForEach(Lang.allCases, id: \.self) { lang in
-                    Button {
-                        withAnimation(prefs.anim) { prefs.lang = lang }
-                        prefs.buzz()
-                    } label: {
-                        Text(lang.label)
-                            .font(.system(size: 13, weight: .bold, design: .monospaced))
-                            .foregroundStyle(prefs.lang == lang ? .black : .white.opacity(0.65))
-                            .frame(maxWidth: .infinity).frame(height: 44)
-                            .liquidGlass(.capsule, tint: prefs.lang == lang ? prefs.accent.opacity(0.9) : nil)
-                    }.buttonStyle(PressStyle(enabled: prefs.animations))
+                    langButton(label: lang.label,
+                               selected: !prefs.followSystemLang && prefs.lang == lang) {
+                        prefs.lang = lang; prefs.followSystemLang = false
+                    }
                 }
             }
-            Text(prefs.lang.flagName)
-                .font(.system(size: 11, design: .monospaced))
+            Text(prefs.effectiveLang.flagName)
+                .font(.scaled(11, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.45))
         }
         .card(prefs)
+    }
+    private func langButton(label: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(prefs.anim) { action() }
+            prefs.buzz()
+        } label: {
+            Text(label)
+                .font(.scaled(13, weight: .bold, design: .monospaced))
+                .foregroundStyle(selected ? .black : .white.opacity(0.65))
+                .lineLimit(1).minimumScaleFactor(0.55)
+                .padding(.horizontal, 6)
+                .frame(maxWidth: .infinity).frame(minHeight: 44)
+                .liquidGlass(.capsule, tint: selected ? prefs.accent.opacity(0.9) : nil)
+        }.buttonStyle(PressStyle(enabled: prefs.animations))
     }
 
     private var notifCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle(prefs.t("notifs"))
+            toggleRow(prefs.t("notifyDue"), isOn: $prefs.notifyDue) { store.reschedule() }
             toggleRow(prefs.t("notifyDone"), isOn: $prefs.notifyDone)
             toggleRow(prefs.t("sound"), isOn: $prefs.soundOn) { store.reschedule() }
             toggleRow(prefs.t("badge"), isOn: $prefs.badgeOn) { store.reschedule() }
@@ -1425,22 +1713,22 @@ struct SettingsView: View {
             toggleRow(prefs.t("showSeconds"), isOn: $prefs.showSeconds)
             toggleRow(prefs.t("hour24"), isOn: $prefs.hour24)
             HStack {
-                Text(prefs.t("dust")).font(.system(size: 14)).foregroundStyle(.white.opacity(0.9))
-                Spacer()
+                Text(prefs.t("dust")).font(.scaled(14)).foregroundStyle(.white.opacity(0.9)).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength: 8)
                 ForEach(Array([prefs.t("off"), prefs.t("low"), prefs.t("high")].enumerated()), id: \.offset) { i, label in
                     Button {
                         withAnimation(prefs.anim) { prefs.dust = i }
                         prefs.buzz()
                     } label: {
                         Text(label)
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .font(.scaled(11, weight: .semibold, design: .monospaced))
                             .foregroundStyle(prefs.dust == i ? .black : .white.opacity(0.65))
-                            .padding(.horizontal, 12).frame(height: 34)
+                            .padding(.horizontal, 12).frame(minHeight: 34)
                             .liquidGlass(.capsule, tint: prefs.dust == i ? prefs.accent.opacity(0.9) : nil)
                     }.buttonStyle(PressStyle(enabled: prefs.animations))
                 }
             }
-            .padding(.horizontal, 14).frame(height: 52)
+            .padding(.horizontal, 14).frame(minHeight: 52)
             .liquidGlass(.rounded(17), interactive: false)
         }
         .card(prefs)
@@ -1450,8 +1738,8 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle(prefs.t("behavior"))
             HStack {
-                Text(prefs.t("snoozeMin")).font(.system(size: 14)).foregroundStyle(.white.opacity(0.9))
-                Spacer()
+                Text(prefs.t("snoozeMin")).font(.scaled(14)).foregroundStyle(.white.opacity(0.9)).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength: 8)
                 ForEach([5, 9, 15, 30], id: \.self) { mins in
                     Button {
                         withAnimation(prefs.anim) { prefs.snoozeMin = mins }
@@ -1459,14 +1747,14 @@ struct SettingsView: View {
                         store.setupNotifications()
                     } label: {
                         Text("\(mins)")
-                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .font(.scaled(12, weight: .bold, design: .monospaced))
                             .foregroundStyle(prefs.snoozeMin == mins ? .black : .white.opacity(0.65))
                             .frame(width: 42, height: 34)
                             .liquidGlass(.capsule, tint: prefs.snoozeMin == mins ? prefs.accent.opacity(0.9) : nil)
                     }.buttonStyle(PressStyle(enabled: prefs.animations))
                 }
             }
-            .padding(.horizontal, 14).frame(height: 52)
+            .padding(.horizontal, 14).frame(minHeight: 52)
             .liquidGlass(.rounded(17), interactive: false)
             toggleRow(prefs.t("showDone"), isOn: $prefs.showDone)
             toggleRow(prefs.t("liveAuto"), isOn: $prefs.liveAuto)
@@ -1478,15 +1766,38 @@ struct SettingsView: View {
     private var accountCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle(prefs.t("account"))
-            Text(store.username.map { "@\($0)" } ?? prefs.t("noAccount"))
-                .font(.system(size: 17, weight: .medium)).foregroundStyle(.white)
+            Text(store.username ?? prefs.t("noAccount"))
+                .font(.scaled(17, weight: .medium)).foregroundStyle(.white)
+                .lineLimit(1).truncationMode(.middle)
             Text(store.loggedIn ? prefs.t("cloudData") : prefs.t("localData"))
-                .font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
+                .font(.scaled(12)).foregroundStyle(.white.opacity(0.5))
             if store.loggedIn {
                 settingButton(prefs.t("syncNow"), tint: prefs.accent.opacity(0.85), dark: true) {
                     Task { await store.syncNow() }
                 }
                 settingButton(prefs.t("logout"), tint: nil, dark: false) { store.logout() }
+                if confirmingDelete {
+                    Text(prefs.t("deleteWarn"))
+                        .font(.scaled(12)).foregroundStyle(.red.opacity(0.9))
+                    SecureField(prefs.t("pass"), text: $deletePassword)
+                        .font(.scaled(15, design: .monospaced)).foregroundStyle(.white)
+                        .padding(.horizontal, 16).frame(minHeight: 48)
+                        .liquidGlass(.rounded(17), interactive: false)
+                    settingButton(prefs.t("deleteAccount"), tint: .red.opacity(0.85), dark: false) {
+                        Task {
+                            if await store.deleteAccount(password: deletePassword) {
+                                confirmingDelete = false; deletePassword = ""
+                            }
+                        }
+                    }
+                    settingButton(prefs.t("cancel"), tint: nil, dark: false) {
+                        confirmingDelete = false; deletePassword = ""
+                    }
+                } else {
+                    settingButton(prefs.t("deleteAccount"), tint: .red.opacity(0.35), dark: false) {
+                        withAnimation(prefs.anim) { confirmingDelete = true }
+                    }
+                }
             } else {
                 settingButton(prefs.t("loginBtn"), tint: prefs.accent.opacity(0.85), dark: true) {
                     store.guest = false
@@ -1498,7 +1809,7 @@ struct SettingsView: View {
     }
 
     private func sectionTitle(_ text: String) -> some View {
-        Text(text).font(.system(size: 10, weight: .semibold, design: .monospaced))
+        Text(text).font(.scaled(10, weight: .semibold, design: .monospaced))
             .tracking(1.6).foregroundStyle(prefs.accent)
     }
 
@@ -1510,24 +1821,27 @@ struct SettingsView: View {
             onChange()
         } label: {
             HStack {
-                Text(label).font(.system(size: 14)).foregroundStyle(.white.opacity(0.9))
-                Spacer()
+                Text(label).font(.scaled(14)).foregroundStyle(.white.opacity(0.9))
+                    .lineLimit(2).minimumScaleFactor(0.75)
+                Spacer(minLength: 8)
                 Text(isOn.wrappedValue ? "[x]" : "[ ]")
-                    .font(.system(size: 14, weight: .bold, design: .monospaced))
+                    .font(.scaled(14, weight: .bold, design: .monospaced))
                     .foregroundStyle(isOn.wrappedValue ? .black : .white.opacity(0.55))
                     .frame(width: 52, height: 34)
                     .liquidGlass(.capsule, tint: isOn.wrappedValue ? prefs.accent.opacity(0.9) : nil)
             }
-            .padding(.horizontal, 14).frame(height: 52)
+            .padding(.horizontal, 14).frame(minHeight: 52)
             .liquidGlass(.rounded(17), interactive: false)
         }.buttonStyle(PressStyle(enabled: prefs.animations))
     }
 
     private func settingButton(_ label: String, tint: Color?, dark: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(label).font(.system(size: 14, weight: .bold, design: .monospaced))
+            Text(label).font(.scaled(14, weight: .bold, design: .monospaced))
                 .foregroundStyle(dark ? .black : .white)
-                .frame(maxWidth: .infinity).frame(height: 52)
+                .lineLimit(1).minimumScaleFactor(0.55)
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity).frame(minHeight: 52)
                 .liquidGlass(.capsule, tint: tint)
         }.buttonStyle(PressStyle(enabled: prefs.animations))
     }
@@ -1538,6 +1852,17 @@ extension View {
         self.frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
             .liquidGlass(.rounded(22), interactive: false)
+    }
+}
+
+extension UIImage {
+    /// Foto de perfil leve: max 512px, JPEG 0.8 (sync rapido, sem lag).
+    func lembreJPEG(maxSide: CGFloat) -> Data? {
+        let scale = min(1, maxSide / max(size.width, size.height))
+        let newSize = CGSize(width: size.width * scale, height: size.height * scale)
+        let renderer = UIGraphicsImageRenderer(size: newSize)
+        let resized = renderer.image { _ in draw(in: CGRect(origin: .zero, size: newSize)) }
+        return resized.jpegData(compressionQuality: 0.8)
     }
 }
 
