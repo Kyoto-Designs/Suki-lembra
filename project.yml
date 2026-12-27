@@ -13,6 +13,9 @@ targets:
           - Assets.xcassets
       - path: SukiLembra/Assets.xcassets
         buildPhase: resources
+    dependencies:
+      - target: LembreWidget
+        embed: true
     preBuildScripts:
       - name: Install app icon
         script: |
@@ -37,13 +40,37 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIUserInterfaceStyle: Dark
+        NSSupportsLiveActivities: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kyoto.sukilembra
-        MARKETING_VERSION: "3.0.0"
-        CURRENT_PROJECT_VERSION: "23"
+        MARKETING_VERSION: "3.1.0"
+        CURRENT_PROJECT_VERSION: "24"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_USER_SCRIPT_SANDBOXING: NO
-        SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+        SWIFT_OPTIMIZATION_LEVEL: "-O"
+
+  LembreWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: LembreWidget
+    info:
+      path: LembreWidget/Info.plist
+      properties:
+        CFBundleDisplayName: "[ Lembre ]"
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kyoto.sukilembra.widget
+        MARKETING_VERSION: "3.1.0"
+        CURRENT_PROJECT_VERSION: "24"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+        SWIFT_OPTIMIZATION_LEVEL: "-O"
