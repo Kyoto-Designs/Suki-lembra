@@ -7,7 +7,9 @@ import PhotosUI
 import UIKit
 #endif
 
-// MARK: - [ Lembre ] 3.2 — responsivo (safe area/Dynamic Type), conta
+// MARK: - [ Lembre ] 3.3 — blur gradual nas bordas do scroll,
+// conta 100% servidor (logout limpa local), assinatura orbita do dia.
+// 3.2 — responsivo (safe area/Dynamic Type), conta
 // por email com codigo, foto de perfil, deletar conta, Sync simples.
 // mais configs, animacoes leves, Live Activity. Login + MAKE (favoritos
 // do Pan) mantidos; tudo botao Liquid Glass oficial.
@@ -15,7 +17,7 @@ import UIKit
 // animacoes so transform/opacity, sync so quando muda. Nada por frame.
 // Backend: lembre-api.pages.dev (Sync).
 
-private let apiBase = "https://lembre-api.pages.dev"
+private let apiBase = "https://lembre-api.lembre-pan.workers.dev"
 
 private let palette: [Color] = [
     Color(red: 0.71, green: 0.95, blue: 0.42), // #B4F36A
@@ -151,48 +153,61 @@ final class Prefs: ObservableObject {
     private let ud = UserDefaults.standard
     @Published var lang: Lang { didSet { ud.set(lang.rawValue, forKey: "lembre.lang") } }
     @Published var followSystemLang: Bool { didSet { ud.set(followSystemLang, forKey: "lembre.followSystemLang") } }
-    @Published var photoData: Data? { didSet { ud.set(photoData, forKey: "lembre.photoData") } }
-    @Published var notifyDue: Bool { didSet { ud.set(notifyDue, forKey: "lembre.notifyDue") } }
-    @Published var displayName: String { didSet { ud.set(displayName, forKey: "lembre.displayName") } }
-    @Published var bio: String { didSet { ud.set(bio, forKey: "lembre.bio") } }
-    @Published var avatar: String { didSet { ud.set(avatar, forKey: "lembre.avatar") } }
-    @Published var accentIdx: Int { didSet { ud.set(accentIdx, forKey: "lembre.accentIdx") } }
-    @Published var haptics: Bool { didSet { ud.set(haptics, forKey: "lembre.haptics") } }
-    @Published var animations: Bool { didSet { ud.set(animations, forKey: "lembre.animations") } }
-    @Published var showSeconds: Bool { didSet { ud.set(showSeconds, forKey: "lembre.showSeconds") } }
-    @Published var hour24: Bool { didSet { ud.set(hour24, forKey: "lembre.hour24") } }
-    @Published var snoozeMin: Int { didSet { ud.set(snoozeMin, forKey: "lembre.snoozeMin") } }
-    @Published var notifyDone: Bool { didSet { ud.set(notifyDone, forKey: "lembre.notifyDone") } }
-    @Published var soundOn: Bool { didSet { ud.set(soundOn, forKey: "lembre.soundOn") } }
-    @Published var badgeOn: Bool { didSet { ud.set(badgeOn, forKey: "lembre.badgeOn") } }
-    @Published var showDone: Bool { didSet { ud.set(showDone, forKey: "lembre.showDone") } }
-    @Published var dust: Int { didSet { ud.set(dust, forKey: "lembre.dust") } }
-    @Published var liveAuto: Bool { didSet { ud.set(liveAuto, forKey: "lembre.liveAuto") } }
+    // Conta/perfil/configs: SO servidor. Nada disso grava local (3.3);
+    // didSet so avisa pra sincronizar quando logado.
+    var onAccountChange: (() -> Void)?
+    var applyingRemote = false
+    private func changed() { if !applyingRemote { onAccountChange?() } }
+    @Published var photoData: Data? { didSet { changed() } }
+    @Published var notifyDue: Bool { didSet { changed() } }
+    @Published var displayName: String { didSet { changed() } }
+    @Published var bio: String { didSet { changed() } }
+    @Published var avatar: String { didSet { changed() } }
+    @Published var accentIdx: Int { didSet { changed() } }
+    @Published var haptics: Bool { didSet { changed() } }
+    @Published var animations: Bool { didSet { changed() } }
+    @Published var showSeconds: Bool { didSet { changed() } }
+    @Published var hour24: Bool { didSet { changed() } }
+    @Published var snoozeMin: Int { didSet { changed() } }
+    @Published var notifyDone: Bool { didSet { changed() } }
+    @Published var soundOn: Bool { didSet { changed() } }
+    @Published var badgeOn: Bool { didSet { changed() } }
+    @Published var showDone: Bool { didSet { changed() } }
+    @Published var dust: Int { didSet { changed() } }
+    @Published var liveAuto: Bool { didSet { changed() } }
 
     init() {
         let d = UserDefaults.standard
         // Padrao: seguir o idioma do sistema (migracao 3.2 liga uma vez).
         followSystemLang = d.object(forKey: "lembre.followSystemLang") as? Bool ?? true
         lang = Lang(rawValue: d.string(forKey: "lembre.lang") ?? "") ?? Prefs.systemLang
-        photoData = d.data(forKey: "lembre.photoData")
-        notifyDue = d.object(forKey: "lembre.notifyDue") as? Bool ?? true
-        displayName = d.string(forKey: "lembre.displayName") ?? ""
-        bio = d.string(forKey: "lembre.bio") ?? ""
-        avatar = d.string(forKey: "lembre.avatar") ?? "person.crop.circle"
-        accentIdx = d.object(forKey: "lembre.accentIdx") as? Int ?? 0
-        haptics = d.object(forKey: "lembre.haptics") as? Bool ?? true
-        animations = d.object(forKey: "lembre.animations") as? Bool ?? true
-        showSeconds = d.object(forKey: "lembre.showSeconds") as? Bool ?? true
-        hour24 = d.object(forKey: "lembre.hour24") as? Bool ?? true
-        snoozeMin = d.object(forKey: "lembre.snoozeMin") as? Int ?? 9
-        notifyDone = d.object(forKey: "lembre.notifyDone") as? Bool ?? true
-        soundOn = d.object(forKey: "lembre.soundOn") as? Bool ?? true
-        badgeOn = d.object(forKey: "lembre.badgeOn") as? Bool ?? true
-        showDone = d.object(forKey: "lembre.showDone") as? Bool ?? true
-        dust = d.object(forKey: "lembre.dust") as? Int ?? 1
-        liveAuto = d.object(forKey: "lembre.liveAuto") as? Bool ?? false
+        // Defaults limpos: perfil/configs vem do servidor ao logar.
+        photoData = nil; notifyDue = true; displayName = ""; bio = ""
+        avatar = "person.crop.circle"; accentIdx = 0; haptics = true
+        animations = true; showSeconds = true; hour24 = true; snoozeMin = 9
+        notifyDone = true; soundOn = true; badgeOn = true; showDone = true
+        dust = 1; liveAuto = false
+        Prefs.wipeLegacyLocal()
     }
 
+    static func wipeLegacyLocal() {
+        for k in ["lembre.photoData","lembre.displayName","lembre.bio","lembre.avatar",
+                  "lembre.accentIdx","lembre.haptics","lembre.animations","lembre.showSeconds",
+                  "lembre.hour24","lembre.snoozeMin","lembre.notifyDone","lembre.soundOn",
+                  "lembre.badgeOn","lembre.showDone","lembre.dust","lembre.liveAuto","lembre.notifyDue"] {
+            UserDefaults.standard.removeObject(forKey: k)
+        }
+    }
+    /// Logout/troca de conta: volta tudo ao padrao, sem rastro da conta.
+    func resetAccount() {
+        applyingRemote = true
+        photoData = nil; displayName = ""; bio = ""; avatar = "person.crop.circle"
+        accentIdx = 0; notifyDue = true; haptics = true; animations = true
+        showSeconds = true; hour24 = true; snoozeMin = 9; notifyDone = true
+        soundOn = true; badgeOn = true; showDone = true; dust = 1; liveAuto = false
+        applyingRemote = false
+        Prefs.wipeLegacyLocal()
+    }
     static var systemLang: Lang {
         for pref in Locale.preferredLanguages {
             let code = String(pref.prefix(2)).lowercased()
@@ -390,11 +405,10 @@ final class Store: ObservableObject {
     }
 
     init() {
-        if let data = try? Data(contentsOf: fileURL),
-           let decoded = try? JSONDecoder.lembre.decode([Reminder].self, from: data) {
-            reminders = decoded
-        }
-        sort()
+        // 3.3: lembretes de conta vem do servidor; arquivo local antigo
+        // e apagado pra nao vazar entre contas (guest = so memoria).
+        try? FileManager.default.removeItem(at: fileURL)
+        reminders = []
     }
 
     var loggedIn: Bool { username != nil && token != nil }
@@ -416,9 +430,7 @@ final class Store: ObservableObject {
 
     private func persist(push: Bool = true) {
         sort()
-        if let data = try? JSONEncoder.lembre.encode(reminders) {
-            try? data.write(to: fileURL, options: .atomic)
-        }
+        // sem arquivo local: servidor (logado) ou memoria (guest)
         scheduleNotifications()
         updateBadge()
         if push && loggedIn { schedulePush() }
@@ -488,8 +500,8 @@ final class Store: ObservableObject {
         UserDefaults.standard.set(false, forKey: "lembre.guest")
         status = "Sync \u{2713}"
         prefs?.buzz(success: true)
-        await pull(mergeLocal: true)
         await pullProfile()
+        await pull(mergeLocal: false)
         schedulePush()
     }
 
@@ -557,25 +569,45 @@ final class Store: ObservableObject {
             let data = try await request("/account", method: "DELETE", body: body, auth: true)
             let resp = try JSONDecoder().decode(AuthResponse.self, from: data)
             guard resp.ok == true else { status = resp.error ?? "nao deu"; return false }
-            token = nil; username = nil; guest = false
-            UserDefaults.standard.removeObject(forKey: "lembre.username")
-            reminders = []; persist(push: false)
-            status = ""
+            wipeLocalAccount()
             return true
         } catch { status = "sem conexao, tenta de novo"; return false }
     }
 
     // Perfil sincronizado (nome/bio/avatar/cor/foto pequena)
+    private struct SettingsPayload: Codable {
+        var notifyDue: Bool?; var haptics: Bool?; var animations: Bool?
+        var showSeconds: Bool?; var hour24: Bool?; var snoozeMin: Int?
+        var notifyDone: Bool?; var soundOn: Bool?; var badgeOn: Bool?
+        var showDone: Bool?; var dust: Int?; var liveAuto: Bool?
+    }
     private struct ProfilePayload: Codable {
         var displayName: String?; var bio: String?; var avatar: String?
-        var accentIdx: Int?; var photo: String?
+        var accentIdx: Int?; var photo: String?; var settings: SettingsPayload?
+    }
+    private var profileTask: Task<Void, Never>?
+    func scheduleProfilePush() {
+        guard loggedIn else { return }
+        profileTask?.cancel()
+        profileTask = Task {
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            guard !Task.isCancelled else { return }
+            pushProfile()
+        }
     }
     func pushProfile() {
         guard loggedIn, let prefs else { return }
         Task {
             let payload = ProfilePayload(displayName: prefs.displayName, bio: prefs.bio,
                                          avatar: prefs.avatar, accentIdx: prefs.accentIdx,
-                                         photo: prefs.photoData?.base64EncodedString())
+                                         photo: prefs.photoData?.base64EncodedString(),
+                                         settings: SettingsPayload(
+                                            notifyDue: prefs.notifyDue, haptics: prefs.haptics,
+                                            animations: prefs.animations, showSeconds: prefs.showSeconds,
+                                            hour24: prefs.hour24, snoozeMin: prefs.snoozeMin,
+                                            notifyDone: prefs.notifyDone, soundOn: prefs.soundOn,
+                                            badgeOn: prefs.badgeOn, showDone: prefs.showDone,
+                                            dust: prefs.dust, liveAuto: prefs.liveAuto))
             if let body = try? JSONEncoder().encode(payload) {
                 _ = try? await request("/profile", method: "PUT", body: body, auth: true)
             }
@@ -585,25 +617,63 @@ final class Store: ObservableObject {
         guard loggedIn, let prefs else { return }
         guard let data = try? await request("/profile", method: "GET", auth: true),
               let prof = try? JSONDecoder().decode(ProfilePayload.self, from: data) else { return }
-        if let v = prof.displayName, !v.isEmpty { prefs.displayName = v }
-        if let v = prof.bio, !v.isEmpty { prefs.bio = v }
-        if let v = prof.avatar, !v.isEmpty { prefs.avatar = v }
-        if let v = prof.accentIdx { prefs.accentIdx = v }
-        if let v = prof.photo, let d = Data(base64Encoded: v) { prefs.photoData = d }
+        // Servidor e a verdade: aplica tudo (inclusive vazio/sem foto).
+        prefs.applyingRemote = true
+        prefs.displayName = prof.displayName ?? ""
+        prefs.bio = prof.bio ?? ""
+        prefs.avatar = (prof.avatar?.isEmpty == false) ? prof.avatar! : "person.crop.circle"
+        prefs.accentIdx = prof.accentIdx ?? 0
+        prefs.photoData = prof.photo.flatMap { Data(base64Encoded: $0) }
+        if let st = prof.settings {
+            if let v = st.notifyDue { prefs.notifyDue = v }
+            if let v = st.haptics { prefs.haptics = v }
+            if let v = st.animations { prefs.animations = v }
+            if let v = st.showSeconds { prefs.showSeconds = v }
+            if let v = st.hour24 { prefs.hour24 = v }
+            if let v = st.snoozeMin { prefs.snoozeMin = v }
+            if let v = st.notifyDone { prefs.notifyDone = v }
+            if let v = st.soundOn { prefs.soundOn = v }
+            if let v = st.badgeOn { prefs.badgeOn = v }
+            if let v = st.showDone { prefs.showDone = v }
+            if let v = st.dust { prefs.dust = v }
+            if let v = st.liveAuto { prefs.liveAuto = v }
+        }
+        prefs.applyingRemote = false
+        reschedule()
     }
 
     func continueAsGuest() {
+        prefs?.resetAccount(); reminders = []
+        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         guest = true
         UserDefaults.standard.set(true, forKey: "lembre.guest")
         status = ""
     }
 
-    func logout() {
-        Task { _ = try? await request("/logout", method: "POST", auth: true) }
+    /// Limpa TODO rastro local da conta: perfil, configs, lembretes,
+    /// notificacoes, badge, Live Activity. Guest comeca do zero.
+    func wipeLocalAccount() {
         token = nil; username = nil; guest = false
         UserDefaults.standard.removeObject(forKey: "lembre.username")
         UserDefaults.standard.set(false, forKey: "lembre.guest")
-        status = ""
+        try? FileManager.default.removeItem(at: fileURL)
+        reminders = []
+        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        endLive(doneTitle: nil)
+        prefs?.resetAccount()
+        updateBadge()
+        status = ""; toast = nil
+    }
+    func logout() {
+        let t = token
+        Task {
+            var req = URLRequest(url: URL(string: apiBase + "/logout")!)
+            req.httpMethod = "POST"
+            if let t { req.setValue("Bearer \(t)", forHTTPHeaderField: "authorization") }
+            _ = try? await URLSession.shared.data(for: req)
+        }
+        wipeLocalAccount()
     }
 
     func pull(mergeLocal: Bool = false) async {
@@ -656,7 +726,8 @@ final class Store: ObservableObject {
     func syncNow() async {
         guard loggedIn else { status = "Sync: entra numa conta"; return }
         busy = true; defer { busy = false }
-        await pull(mergeLocal: true)
+        await pullProfile()
+        await pull(mergeLocal: false)
         await pushNow()
     }
 
@@ -835,6 +906,8 @@ struct ContentView: View {
     @StateObject private var prefs = Prefs()
     @State private var tab = 0
     @State private var burstID = 0
+    @State private var spin = false
+    @Namespace private var tabNS
 
     var body: some View {
         ZStack {
@@ -868,6 +941,18 @@ struct ContentView: View {
                         }
                     }
                     .frame(maxHeight: .infinity)
+                    // Nada cortado seco: conteudo desvanece + blur gradual
+                    // ao passar sob header/homebar (prints do Pan, 3.3).
+                    .mask(
+                        LinearGradient(stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: .black, location: 0.055),
+                            .init(color: .black, location: 0.945),
+                            .init(color: .clear, location: 1),
+                        ], startPoint: .top, endPoint: .bottom)
+                    )
+                    .overlay(alignment: .top) { edgeBlur(top: true) }
+                    .overlay(alignment: .bottom) { edgeBlur(top: false) }
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
                     homeBar
                 }
@@ -911,6 +996,8 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .onAppear {
             store.prefs = prefs
+            prefs.onAccountChange = { [weak store] in store?.scheduleProfilePush() }
+            spin = true
             store.setupNotifications()
         }
         .onChange(of: store.celebrate) { _, new in
@@ -926,8 +1013,19 @@ struct ContentView: View {
         }
         .task {
             store.prefs = prefs
-            if store.loggedIn { await store.pull(mergeLocal: true) }
+            if store.loggedIn { await store.pullProfile(); await store.pull(mergeLocal: false) }
         }
+    }
+
+    /// Faixa de blur que nasce e morre em gradiente (sem linha dura).
+    private func edgeBlur(top: Bool) -> some View {
+        Rectangle()
+            .fill(.ultraThinMaterial)
+            .frame(height: 44)
+            .mask(LinearGradient(
+                colors: top ? [.black, .clear] : [.clear, .black],
+                startPoint: .top, endPoint: .bottom))
+            .allowsHitTesting(false)
     }
 
     private var header: some View {
@@ -950,6 +1048,16 @@ struct ContentView: View {
             Button { withAnimation(prefs.anim) { tab = 1 }; prefs.buzz() } label: {
                 ZStack(alignment: .bottomTrailing) {
                     AvatarView(prefs: prefs, size: 48)
+                        .overlay(
+                            Circle()
+                                .strokeBorder(style: StrokeStyle(lineWidth: 1.4, dash: [3, 5]))
+                                .foregroundStyle(prefs.accent.opacity(store.loggedIn ? 0.85 : 0.25))
+                                .frame(width: 56, height: 56)
+                                .rotationEffect(.degrees(spin && prefs.animations ? 360 : 0))
+                                .animation(prefs.animations
+                                           ? .linear(duration: 14).repeatForever(autoreverses: false)
+                                           : nil, value: spin)
+                        )
                     Circle().fill(store.loggedIn ? prefs.accent : .red)
                         .frame(width: 10, height: 10)
                         .overlay(Circle().strokeBorder(.black, lineWidth: 1.5))
@@ -962,13 +1070,19 @@ struct ContentView: View {
     private var homeBar: some View {
         HStack(spacing: 4) {
             ForEach(Array(["[HOME]", "[STNGS]", "[MAKE]"].enumerated()), id: \.offset) { i, label in
-                Button { withAnimation(prefs.anim) { tab = i }; prefs.buzz() } label: {
+                Button { withAnimation(prefs.animations ? .snappy(duration: 0.38) : nil) { tab = i }; prefs.buzz() } label: {
                     Text(label)
                         .font(.scaled(14, weight: .semibold, design: .monospaced))
                         .foregroundStyle(tab == i ? .white : .white.opacity(0.45))
                         .lineLimit(1).minimumScaleFactor(0.6)
                         .frame(maxWidth: .infinity).frame(minHeight: 48)
-                        .liquidGlass(.capsule, tint: tab == i ? prefs.accent.opacity(0.4) : nil)
+                        .background {
+                            if tab == i {
+                                Capsule().fill(prefs.accent.opacity(0.38))
+                                    .matchedGeometryEffect(id: "tabPill", in: tabNS)
+                            }
+                        }
+                        .liquidGlass(.capsule)
                 }.buttonStyle(PressStyle(enabled: prefs.animations))
             }
         }
@@ -1155,6 +1269,67 @@ struct LoginView: View {
     }
 }
 
+/// Assinatura do [ Lembre ]: a orbita do dia. Um ponto [ * ] gira o
+/// relogio de 24h; o arco aceso e o caminho ate o proximo lembrete.
+/// Atualiza 1x/min, so transform — leve.
+struct OrbitDayView: View {
+    @ObservedObject var store: Store
+    @ObservedObject var prefs: Prefs
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { ctx in
+            let cal = Calendar.current
+            let mins = Double(cal.component(.hour, from: ctx.date) * 60
+                              + cal.component(.minute, from: ctx.date))
+            let dayFrac = mins / 1440
+            let nextFrac: Double? = store.next.map {
+                let d = $0.date.timeIntervalSince(ctx.date)
+                return min(max(d / 86400, 0), 1)
+            }
+            HStack(spacing: 16) {
+                ZStack {
+                    Circle().stroke(.white.opacity(0.10), lineWidth: 5)
+                    if let nf = nextFrac {
+                        Circle()
+                            .trim(from: CGFloat(dayFrac), to: CGFloat(min(dayFrac + nf, 1)))
+                            .stroke(prefs.accent, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                            .shadow(color: prefs.accent.opacity(0.55), radius: 6)
+                    }
+                    Text("[ * ]")
+                        .font(.scaled(13, weight: .bold, design: .monospaced))
+                        .foregroundStyle(prefs.accent)
+                    Circle().fill(.white)
+                        .frame(width: 7, height: 7)
+                        .shadow(color: prefs.accent, radius: 5)
+                        .offset(y: -31)
+                        .rotationEffect(.degrees(dayFrac * 360))
+                }
+                .frame(width: 72, height: 72)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(nextLabel(ctx.date))
+                        .font(.scaled(14, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(.white).lineLimit(2)
+                    Text("\(Int(dayFrac * 100))% do dia · [ * ]")
+                        .font(.scaled(11, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.5))
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 18).padding(.vertical, 12)
+            .liquidGlass(.rounded(24), interactive: false)
+            .animation(prefs.anim, value: store.next?.id)
+        }
+    }
+    private func nextLabel(_ now: Date) -> String {
+        guard let n = store.next else { return prefs.t("allDone") }
+        let d = n.date.timeIntervalSince(now)
+        if d <= 0 { return "agora: \(n.title)" }
+        let h = Int(d) / 3600, m = (Int(d) % 3600) / 60
+        let when = h > 0 ? "\(h)h\(String(format: "%02d", m))" : "\(max(m, 1))min"
+        return "em \(when): \(n.title)"
+    }
+}
+
 // MARK: Home — relogio digital + saudacao + progresso + lembretes
 
 struct HomeView: View {
@@ -1173,6 +1348,7 @@ struct HomeView: View {
             VStack(spacing: 14) {
                 greeting.padding(.top, 16)
                 digitalClock
+                OrbitDayView(store: store, prefs: prefs)
                 progressBar
                 if let next = store.next {
                     nextCard(next)
@@ -1534,7 +1710,7 @@ struct SettingsView: View {
                         .foregroundStyle(prefs.accent)
                 }
 
-                Text("[LBR] LEMBRE · 3.2\nfeito pra lembrar.")
+                Text("[LBR] LEMBRE · 3.3\nfeito pra lembrar. [ * ]")
                     .font(.scaled(11, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.35))
                     .padding(.top, 10)
