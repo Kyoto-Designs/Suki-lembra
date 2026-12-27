@@ -23,6 +23,13 @@ import UIKit
 
 private let apiBase = "https://lembre-api.lembre-pan.workers.dev"
 
+// DIGITAL INSTRUMENT — Quiet Power (direcao 3.4)
+private let lembreBG = Color(red: 0.031, green: 0.039, blue: 0.035)      // #080A09
+private let lembreCard = Color(red: 0.082, green: 0.098, blue: 0.082)    // #151915
+private let lembreBorder = Color(red: 0.145, green: 0.165, blue: 0.149)  // #252A26
+private let lembreText = Color(red: 0.945, green: 0.949, blue: 0.925)    // #F1F2EC
+private let lembreMuted = Color(red: 0.522, green: 0.545, blue: 0.518)   // #858B84
+
 private let palette: [Color] = [
     Color(red: 0.71, green: 0.95, blue: 0.42), // #B4F36A
     Color(red: 0.56, green: 0.66, blue: 1.0),
@@ -234,7 +241,7 @@ final class Prefs: ObservableObject {
     }
     var effectiveLang: Lang { followSystemLang ? Prefs.systemLang : lang }
     var accent: Color { palette[((accentIdx % palette.count) + palette.count) % palette.count] }
-    var anim: Animation? { animations ? .snappy(duration: 0.32) : nil }
+    var anim: Animation? { animations ? .snappy(duration: 0.24) : nil }
     func t(_ key: String) -> String { L.t(key, effectiveLang) }
     func buzz(success: Bool = false) {
         guard haptics else { return }
@@ -272,8 +279,15 @@ extension Font {
 enum GlassShape { case capsule, rounded(CGFloat), circle }
 
 extension View {
-    @ViewBuilder
+    /// Superficie padrao Quiet Power: grafite solido + borda fina.
+    /// Menos capsulas de vidro; glass de verdade so homebar/flutuantes.
     func liquidGlass(_ shape: GlassShape, tint: Color? = nil, interactive: Bool = true) -> some View {
+        self.background(lembreCard, in: anyShape(shape))
+            .background((tint ?? .clear).opacity(tint == nil ? 0 : 0.55), in: anyShape(shape))
+            .overlay(anyShape(shape).stroke(lembreBorder, lineWidth: 1))
+    }
+    @ViewBuilder
+    func trueGlass(_ shape: GlassShape, tint: Color? = nil, interactive: Bool = true) -> some View {
         if #available(iOS 26.0, *) {
             self.glassEffect(glassValue(tint: tint, interactive: interactive), in: anyShape(shape))
         } else {
@@ -1138,7 +1152,7 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            lembreBG.ignoresSafeArea()
             if prefs.dust > 0 {
                 Text(Dust.text)
                     .font(.scaled(10, design: .monospaced))
@@ -1204,12 +1218,12 @@ struct ContentView: View {
                             .foregroundStyle(prefs.accent)
                         Text(toast)
                             .font(.scaled(13, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.white).lineLimit(2)
+                            .foregroundStyle(lembreText).lineLimit(2)
                             .minimumScaleFactor(0.75)
                     }
                     .padding(.horizontal, 18).padding(.vertical, 10)
                     .frame(maxWidth: 520)
-                    .liquidGlass(.capsule, tint: prefs.accent.opacity(0.3), interactive: false)
+                    .trueGlass(.capsule, tint: prefs.accent.opacity(0.3), interactive: false)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 92)
                 }
@@ -1261,7 +1275,7 @@ struct ContentView: View {
             Button { withAnimation(prefs.anim) { tab = 0 }; prefs.buzz() } label: {
                 Text("[LBR]")
                     .font(.scaled(20, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(lembreText)
                     .padding(.horizontal, 16).frame(minHeight: 44)
                     .liquidGlass(.capsule)
             }.buttonStyle(PressStyle(enabled: prefs.animations))
@@ -1269,7 +1283,7 @@ struct ContentView: View {
             if !store.status.isEmpty {
                 Text(store.status)
                     .font(.scaled(11, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(lembreMuted)
                     .lineLimit(1).truncationMode(.tail)
                     .layoutPriority(-1)
             }
@@ -1298,7 +1312,7 @@ struct ContentView: View {
     private var homeBar: some View {
         HStack(spacing: 4) {
             ForEach(Array(["[HOME]", "[STNGS]", "[MAKE]"].enumerated()), id: \.offset) { i, label in
-                Button { withAnimation(prefs.animations ? .snappy(duration: 0.38) : nil) { tab = i }; prefs.buzz() } label: {
+                Button { withAnimation(prefs.animations ? .snappy(duration: 0.28) : nil) { tab = i }; prefs.buzz() } label: {
                     Text(label)
                         .font(.scaled(14, weight: .semibold, design: .monospaced))
                         .foregroundStyle(tab == i ? .white : .white.opacity(0.45))
@@ -1310,12 +1324,12 @@ struct ContentView: View {
                                     .matchedGeometryEffect(id: "tabPill", in: tabNS)
                             }
                         }
-                        .liquidGlass(.capsule)
+                        .trueGlass(.capsule)
                 }.buttonStyle(PressStyle(enabled: prefs.animations))
             }
         }
         .padding(6)
-        .liquidGlass(.capsule, interactive: false)
+        .trueGlass(.capsule, interactive: false)
     }
 }
 
@@ -1356,12 +1370,16 @@ struct LoginView: View {
                 Spacer(minLength: 24)
                 Text("[ Lembre ]")
                     .font(.scaled(34, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(lembreText)
                     .lineLimit(1).minimumScaleFactor(0.6)
+                    .offset(y: appeared ? 0 : 14).opacity(appeared ? 1 : 0)
+                Text("INSTRUMENT ACCESS")
+                    .font(.scaled(11, weight: .semibold, design: .monospaced))
+                    .tracking(2.4).foregroundStyle(lembreMuted)
                     .offset(y: appeared ? 0 : 14).opacity(appeared ? 1 : 0)
                 Text(prefs.t("tagline"))
                     .font(.scaled(13, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(lembreMuted)
                     .multilineTextAlignment(.center)
                     .offset(y: appeared ? 0 : 14).opacity(appeared ? 1 : 0)
 
@@ -1374,7 +1392,7 @@ struct LoginView: View {
                         .keyboardType(.emailAddress)
                         .textContentType(.emailAddress)
                         .font(.scaled(16, design: .monospaced))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(lembreText)
                         .padding(.horizontal, 18).frame(minHeight: 54)
                         .liquidGlass(.rounded(19), interactive: false)
                     SecureField("", text: $password,
@@ -1382,7 +1400,7 @@ struct LoginView: View {
                                     .foregroundStyle(.white.opacity(0.62)))
                         .textContentType(register ? .newPassword : .password)
                         .font(.scaled(16, design: .monospaced))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(lembreText)
                         .padding(.horizontal, 18).frame(minHeight: 54)
                         .liquidGlass(.rounded(19), interactive: false)
                     if register && store.awaitingCode {
@@ -1390,7 +1408,7 @@ struct LoginView: View {
                             .keyboardType(.numberPad)
                             .textContentType(.oneTimeCode)
                             .font(.scaled(20, weight: .bold, design: .monospaced))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(lembreText)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 18).frame(minHeight: 54)
                             .liquidGlass(.rounded(19), tint: prefs.accent.opacity(0.25), interactive: false)
@@ -1457,7 +1475,7 @@ struct LoginView: View {
                 Button { store.continueAsGuest() } label: {
                     Text(prefs.t("guest"))
                         .font(.scaled(12, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(lembreMuted)
                         .lineLimit(1).minimumScaleFactor(0.7)
                         .padding(.horizontal, 14).frame(minHeight: 36)
                         .liquidGlass(.capsule)
@@ -1468,7 +1486,7 @@ struct LoginView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 16)
         }
-        .animation(prefs.animations ? .snappy(duration: 0.55) : nil, value: appeared)
+        .animation(prefs.animations ? .snappy(duration: 0.30) : nil, value: appeared)
         .animation(prefs.anim, value: store.awaitingCode)
         .onAppear { appeared = true }
     }
@@ -1544,6 +1562,13 @@ struct OrbitDayView: View {
                             .offset(y: -31)
                             .rotationEffect(.degrees(frac(of: r.date, cal: cal) * 360))
                     }
+                    ForEach([("00", 0.0), ("06", 90.0), ("12", 180.0), ("18", 270.0)], id: \.0) { label, deg in
+                        Text(label)
+                            .font(.scaled(7, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(lembreMuted)
+                            .offset(y: -40)
+                            .rotationEffect(.degrees(deg))
+                    }
                     Text("[ * ]")
                         .font(.scaled(13, weight: .bold, design: .monospaced))
                         .foregroundStyle(overdue ? .red : prefs.accent)
@@ -1553,14 +1578,14 @@ struct OrbitDayView: View {
                         .offset(y: -31)
                         .rotationEffect(.degrees(dayFrac * 360))
                 }
-                .frame(width: 72, height: 72)
+                .frame(width: 88, height: 88)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(nextLabel(ctx.date))
                         .font(.scaled(14, weight: .semibold, design: .monospaced))
                         .foregroundStyle(overdue ? .red.opacity(0.95) : .white).lineLimit(2)
                     Text("\(Int(dayFrac * 100))% do dia · [ * ]")
                         .font(.scaled(11, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.5))
+                        .foregroundStyle(lembreMuted)
                 }
                 Spacer(minLength: 0)
             }
@@ -1654,7 +1679,7 @@ struct HomeView: View {
                         } label: {
                             Text("[SNOOZE]")
                                 .font(.scaled(14, weight: .bold, design: .monospaced))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(lembreText)
                                 .lineLimit(1).minimumScaleFactor(0.55)
                                 .padding(.horizontal, 6)
                                 .frame(maxWidth: .infinity).frame(minHeight: 50)
@@ -1671,7 +1696,7 @@ struct HomeView: View {
                     row(r)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                         .animation(prefs.animations
-                                   ? .snappy(duration: 0.4).delay(min(Double(idx) * 0.04, 0.3))
+                                   ? .snappy(duration: 0.26).delay(min(Double(idx) * 0.04, 0.3))
                                    : nil, value: visibleRows.count)
                 }
                 Color.clear.frame(height: 8)
@@ -1715,7 +1740,7 @@ struct HomeView: View {
                  ? prefs.t("allDone")
                  : "\(store.doneCount)/\(store.visible.count) \(prefs.t("taskDone")) · \(store.pendingCount) \(prefs.t("remaining"))")
                 .font(.scaled(11, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(lembreMuted)
         }
         .padding(.horizontal, 4)
     }
@@ -1728,8 +1753,8 @@ struct HomeView: View {
             VStack(spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text(String(format: "%02d:%02d", hShown, c.minute ?? 0))
-                        .font(.scaled(68, weight: .light, design: .rounded))
-                        .foregroundStyle(.white)
+                        .font(.scaled(76, weight: .light, design: .rounded))
+                        .foregroundStyle(lembreText)
                         .lineLimit(1).minimumScaleFactor(0.45)
                         .contentTransition(.numericText())
                     if prefs.showSeconds {
@@ -1748,7 +1773,7 @@ struct HomeView: View {
                 Text(dayLabel(weekday: c.weekday ?? 1, day: c.day ?? 1, month: c.month ?? 1))
                     .font(.scaled(12, design: .monospaced))
                     .tracking(1.4)
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(lembreMuted)
             }
         }
     }
@@ -1762,13 +1787,13 @@ struct HomeView: View {
         HStack(spacing: 14) {
             Image(systemName: r.icon)
                 .font(.scaled(24, weight: .light))
-                .foregroundStyle(.white)
+                .foregroundStyle(lembreText)
                 .frame(width: 58, height: 58)
                 .liquidGlass(.rounded(19), tint: palette[r.color % palette.count].opacity(0.4))
             VStack(alignment: .leading, spacing: 3) {
                 Text(prefs.t("next")).font(.scaled(10, weight: .semibold, design: .monospaced))
-                    .tracking(1.6).foregroundStyle(.white.opacity(0.45))
-                Text(r.title).font(.scaled(17, weight: .medium)).foregroundStyle(.white)
+                    .tracking(1.6).foregroundStyle(lembreMuted)
+                Text(r.title).font(.scaled(17, weight: .medium)).foregroundStyle(lembreText)
                     .lineLimit(2).minimumScaleFactor(0.8)
                 Text((r.note.isEmpty ? timeLabel(r.date) : "\(timeLabel(r.date)) · \(r.note)")
                      + (r.isRecurring ? " · ↻ \(prefs.t(r.repeatRule))" : ""))
@@ -1777,7 +1802,7 @@ struct HomeView: View {
             Spacer(minLength: 4)
             Text(shortTime(r.date))
                 .font(.scaled(20, weight: .light, design: .rounded))
-                .foregroundStyle(.white)
+                .foregroundStyle(lembreText)
         }
         .padding(16)
         .liquidGlass(.rounded(26), interactive: false)
@@ -1788,7 +1813,7 @@ struct HomeView: View {
             VStack(spacing: 8) {
                 Text(prefs.t("allClear"))
                     .font(.scaled(20, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(lembreText)
                 Text(prefs.t("dayYours"))
                     .font(.scaled(13, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.55))
@@ -1822,7 +1847,7 @@ struct HomeView: View {
                     .lineLimit(1).truncationMode(.tail)
                 Text((r.note.isEmpty ? timeLabel(r.date) : "\(timeLabel(r.date)) · \(r.note)")
                      + (r.isRecurring ? " · ↻" : ""))
-                    .font(.scaled(12)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
+                    .font(.scaled(12)).foregroundStyle(lembreMuted).lineLimit(1)
             }
             Spacer(minLength: 2)
             Image(systemName: r.icon)
@@ -1833,7 +1858,7 @@ struct HomeView: View {
                 .lineLimit(1).fixedSize(horizontal: true, vertical: false)
             Button { withAnimation(prefs.anim) { store.delete(r) } } label: {
                 Text("[x]").font(.scaled(12, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(lembreMuted)
                     .frame(width: 38, height: 38)
                     .liquidGlass(.circle)
             }.buttonStyle(PressStyle(enabled: prefs.animations))
@@ -1898,31 +1923,33 @@ struct MakeView: View {
         VStack(spacing: 10) {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
-                Text("[MAKE]").font(.scaled(13, weight: .semibold, design: .monospaced))
-                    .tracking(1.6).foregroundStyle(.white.opacity(0.5)).padding(.top, 18)
+                Text("[MAKE] · PRECISION INPUT").font(.scaled(13, weight: .semibold, design: .monospaced))
+                    .tracking(1.6).foregroundStyle(lembreMuted).padding(.top, 18)
+                sectionLabel("[01] " + prefs.t("what"))
                 // Titulo e a estrela: tipografia grande, sem capsula.
                 TextField("", text: $title, axis: .vertical,
                           prompt: Text(prefs.t("what"))
-                            .foregroundStyle(.white.opacity(0.5)))
-                    .font(.scaled(30, weight: .semibold)).foregroundStyle(.white)
+                            .foregroundStyle(lembreMuted))
+                    .font(.scaled(30, weight: .semibold)).foregroundStyle(lembreText)
                     .lineLimit(1...3)
                     .padding(.vertical, 10)
                 Rectangle().fill(.white.opacity(0.18)).frame(height: 1)
                 // Nota discreta, secundaria.
                 TextField("", text: $note,
                           prompt: Text(prefs.t("note"))
-                            .foregroundStyle(.white.opacity(0.45)))
+                            .foregroundStyle(lembreMuted))
                     .font(.scaled(14)).foregroundStyle(.white.opacity(0.85))
                     .padding(.vertical, 4)
 
+                sectionLabel("[02] " + prefs.t("when"))
                 VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(dateSummary)
                         .font(.scaled(26, weight: .light, design: .rounded))
-                        .foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.6)
+                        .foregroundStyle(lembreText).lineLimit(1).minimumScaleFactor(0.6)
                     Text(timeSummary)
                         .font(.scaled(26, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(.white).lineLimit(1)
+                        .foregroundStyle(lembreText).lineLimit(1)
                 }
                 HStack(spacing: 8) {
                     quickChip(prefs.t("in5")) { date = Date().addingTimeInterval(300) }
@@ -1944,7 +1971,7 @@ struct MakeView: View {
                 .padding(16)
                 .liquidGlass(.rounded(24), interactive: false)
 
-                sectionLabel(prefs.t("repeat"))
+                sectionLabel("[03] " + prefs.t("repeat"))
                 HStack(spacing: 8) {
                     ForEach([("none", prefs.t("once")), ("daily", prefs.t("daily")),
                              ("weekly", prefs.t("weekly"))], id: \.0) { rule, label in
@@ -1991,7 +2018,7 @@ struct MakeView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 12) {
-                sectionLabel(prefs.t("icon"))
+                sectionLabel("[04] " + prefs.t("icon") + " / " + prefs.t("color"))
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 8), spacing: 8) {
                     ForEach(reminderIcons, id: \.self) { name in
                         Button {
@@ -2007,7 +2034,6 @@ struct MakeView: View {
                     }
                 }
 
-                sectionLabel(prefs.t("color"))
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 8), spacing: 8) {
                     ForEach(palette.indices, id: \.self) { i in
                         Button {
@@ -2058,7 +2084,7 @@ struct MakeView: View {
 
                 Text(store.loggedIn ? prefs.t("saveCloud") : prefs.t("guestSaved"))
                     .font(.scaled(11, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(lembreMuted)
         }
         .padding(.bottom, 4)
         }
@@ -2079,7 +2105,7 @@ struct MakeView: View {
     private func sectionLabel(_ text: String) -> some View {
         Text(text.uppercased())
             .font(.scaled(10, weight: .semibold, design: .monospaced))
-            .tracking(1.6).foregroundStyle(.white.opacity(0.45))
+            .tracking(1.6).foregroundStyle(lembreMuted)
     }
 
     private func quickChip(_ label: String, action: @escaping () -> Void) -> some View {
@@ -2107,8 +2133,13 @@ struct SettingsView: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
-                Text("[STNGS]").font(.scaled(22, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.white).padding(.top, 18)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("[STNGS]").font(.scaled(13, weight: .semibold, design: .monospaced))
+                        .tracking(1.6).foregroundStyle(lembreMuted)
+                    Text("System Configuration")
+                        .font(.scaled(26, weight: .semibold)).foregroundStyle(lembreText)
+                }
+                .padding(.top, 18)
 
                 profileCard
                 groupHeader(prefs.t("preferences"))
@@ -2145,10 +2176,10 @@ struct SettingsView: View {
                     Text(prefs.displayName.isEmpty
                          ? (store.username ?? prefs.t("noAccount"))
                          : prefs.displayName)
-                        .font(.scaled(18, weight: .semibold)).foregroundStyle(.white)
+                        .font(.scaled(18, weight: .semibold)).foregroundStyle(lembreText)
                     Text(store.username ?? prefs.t("noAccount"))
                         .font(.scaled(12, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.5))
+                        .foregroundStyle(lembreMuted)
                         .lineLimit(1).truncationMode(.middle)
                     if !prefs.bio.isEmpty {
                         Text(prefs.bio).font(.scaled(12))
@@ -2159,7 +2190,7 @@ struct SettingsView: View {
             }
             TextField(prefs.t("displayName"), text: $prefs.displayName)
                 .onSubmit { store.pushProfile() }
-                .font(.scaled(15)).foregroundStyle(.white)
+                .font(.scaled(15)).foregroundStyle(lembreText)
                 .padding(.horizontal, 16).frame(minHeight: 48)
                 .liquidGlass(.rounded(17), interactive: false)
             TextField(prefs.t("bio"), text: $prefs.bio)
@@ -2172,7 +2203,7 @@ struct SettingsView: View {
                 PhotosPicker(selection: $photoItem, matching: .images) {
                     Text(prefs.t("photo"))
                         .font(.scaled(13, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(lembreText)
                         .lineLimit(1).minimumScaleFactor(0.6)
                         .frame(maxWidth: .infinity).frame(minHeight: 44)
                         .liquidGlass(.capsule)
@@ -2203,7 +2234,7 @@ struct SettingsView: View {
 
             Text(prefs.t("avatar").uppercased())
                 .font(.scaled(10, weight: .semibold, design: .monospaced))
-                .tracking(1.4).foregroundStyle(.white.opacity(0.5))
+                .tracking(1.4).foregroundStyle(lembreMuted)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 8) {
                 ForEach(avatarSymbols, id: \.self) { name in
                     Button {
@@ -2222,7 +2253,7 @@ struct SettingsView: View {
 
             Text(prefs.t("accent").uppercased())
                 .font(.scaled(10, weight: .semibold, design: .monospaced))
-                .tracking(1.4).foregroundStyle(.white.opacity(0.5))
+                .tracking(1.4).foregroundStyle(lembreMuted)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 8), spacing: 8) {
                 ForEach(palette.indices, id: \.self) { i in
                     Button {
@@ -2261,7 +2292,7 @@ struct SettingsView: View {
             }
             Text(prefs.effectiveLang.flagName)
                 .font(.scaled(11, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.45))
+                .foregroundStyle(lembreMuted)
         }
         .padding(.vertical, 4)
     }
@@ -2357,10 +2388,10 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle(prefs.t("account"))
             Text(store.username ?? prefs.t("noAccount"))
-                .font(.scaled(17, weight: .medium)).foregroundStyle(.white)
+                .font(.scaled(17, weight: .medium)).foregroundStyle(lembreText)
                 .lineLimit(1).truncationMode(.middle)
             Text(store.loggedIn ? prefs.t("cloudData") : prefs.t("localData"))
-                .font(.scaled(12)).foregroundStyle(.white.opacity(0.5))
+                .font(.scaled(12)).foregroundStyle(lembreMuted)
             if store.loggedIn {
                 settingButton(prefs.t("syncNow"), tint: prefs.accent.opacity(0.85), dark: true) {
                     Task { await store.syncNow() }
@@ -2370,7 +2401,7 @@ struct SettingsView: View {
                     Text(prefs.t("deleteWarn"))
                         .font(.scaled(12)).foregroundStyle(.red.opacity(0.9))
                     SecureField(prefs.t("pass"), text: $deletePassword)
-                        .font(.scaled(15, design: .monospaced)).foregroundStyle(.white)
+                        .font(.scaled(15, design: .monospaced)).foregroundStyle(lembreText)
                         .padding(.horizontal, 16).frame(minHeight: 48)
                         .liquidGlass(.rounded(17), interactive: false)
                     settingButton(prefs.t("deleteAccount"), tint: .red.opacity(0.85), dark: false) {
@@ -2405,7 +2436,7 @@ struct SettingsView: View {
     }
     private func sectionTitle(_ text: String) -> some View {
         Text(text).font(.scaled(10, weight: .semibold, design: .monospaced))
-            .tracking(1.6).foregroundStyle(.white.opacity(0.45))
+            .tracking(1.6).foregroundStyle(lembreMuted)
     }
 
     private func toggleRow(_ label: String, isOn: Binding<Bool>,
