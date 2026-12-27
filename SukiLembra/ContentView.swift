@@ -88,7 +88,7 @@ final class Store: ObservableObject {
 
     private var token: String? {
         get { UserDefaults.standard.string(forKey: "lembre.token") }
-        set { UserDefaults.standard.set(newValue, forKey: "lembre.token") }
+        set { if let newValue { UserDefaults.standard.set(newValue, forKey: "lembre.token") } else { UserDefaults.standard.removeObject(forKey: "lembre.token") } }
     }
     private var pushTask: Task<Void, Never>?
 
@@ -301,10 +301,12 @@ struct ContentView: View {
                 VStack(spacing: 0) {
                     header
                     Group {
-                        switch tab {
-                        case 1: SettingsView(store: store)
-                        case 2: MakeView(store: store) { tab = 0 }
-                        default: HomeView(store: store) { tab = 2 }
+                        if tab == 1 {
+                            SettingsView(store: store)
+                        } else if tab == 2 {
+                            MakeView(store: store) { tab = 0 }
+                        } else {
+                            HomeView(store: store) { tab = 2 }
                         }
                     }
                     .frame(maxHeight: .infinity)
@@ -603,7 +605,7 @@ struct MakeView: View {
                     .liquidGlass(.rounded(19), interactive: false)
 
                 DatePicker("quando", selection: $date, in: Date()...)
-                    .datePickerStyle(.graphical)
+                    .datePickerStyle(.compact)
                     .colorScheme(.dark)
                     .tint(accent)
                     .padding(12)
