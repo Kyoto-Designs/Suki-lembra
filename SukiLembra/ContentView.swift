@@ -1,42 +1,30 @@
 import SwiftUI
+import UserNotifications
 
-// MARK: - [ Lembre ] UI v2 — tudo botão Liquid Glass + relógio ASCII em tempo real
-// Performance (o Lembra antigo lagava/esquentava — aqui NÃO):
-//  - TODO botão usa glassEffect oficial (.regular.interactive()) no iOS 26+;
-//    fallback = material do sistema. Nada de blur customizado.
-//  - Relógio: as LINHAS (ponteiros) são ASCII de verdade, renderizadas em
-//    tempo real 1x por segundo numa grade pequena (45x23 = ~1k células).
-//    Cache de 1 entrada por segundo: re-render no mesmo segundo (toque em
-//    botão, rotação) reusa a string pronta, custo zero. Sem Timer de 60fps.
-//  - Fundo ASCII: string estática pré-computada 1x. Zero Perlin por frame.
-//  - Animação ambiente: só scale/opacity (transform GPU), pausa em background.
+// MARK: - [ Lembre ] FINAL 3.0 — login + sync Cloudflare, relogio digital
+// Backend: Cloudflare Worker + KV (lembre-api.lembre-pan.workers.dev)
+// Firebase nao entrou: sem conta/conector Firebase disponivel.
+// Performance: relogio 1x/s (so texto), fundo ASCII estatico 1x,
+// vidro oficial do sistema, sync so quando muda/entrar. Nada por frame.
 
 private let accent = Color(red: 0.71, green: 0.95, blue: 0.42) // #B4F36A
+private let apiBase = "https://lembre-api.pages.dev"
 
-// MARK: Liquid Glass oficial para qualquer botão
+// MARK: Liquid Glass oficial
 
-enum GlassShape {
-    case capsule
-    case rounded(CGFloat)
-    case circle
-}
+enum GlassShape { case capsule, rounded(CGFloat), circle }
 
 extension View {
-    /// Liquid Glass oficial do SwiftUI (iOS 26+), interativo por padrão:
-    /// o vidro reage ao toque (brilho/deformação do sistema).
-    /// Fallback iOS 17–25: material do sistema + borda fina.
     @ViewBuilder
     func liquidGlass(_ shape: GlassShape, tint: Color? = nil, interactive: Bool = true) -> some View {
         if #available(iOS 26.0, *) {
-            self.glassEffect(glassValue(tint: tint, interactive: interactive),
-                             in: anyShape(shape))
+            self.glassEffect(glassValue(tint: tint, interactive: interactive), in: anyShape(shape))
         } else {
             self.background(.ultraThinMaterial, in: anyShape(shape))
-                .background(tintColor(tint), in: anyShape(shape))
+                .background((tint ?? .clear).opacity(tint == nil ? 0 : 0.35), in: anyShape(shape))
                 .overlay(anyShape(shape).stroke(.white.opacity(0.15), lineWidth: 1))
         }
     }
-
     @available(iOS 26.0, *)
     private func glassValue(tint: Color?, interactive: Bool) -> Glass {
         var glass = Glass.regular
@@ -44,127 +32,245 @@ extension View {
         if interactive { glass = glass.interactive() }
         return glass
     }
-
     private func anyShape(_ shape: GlassShape) -> AnyShape {
         switch shape {
         case .capsule: return AnyShape(Capsule())
-        case .rounded(let radius): return AnyShape(RoundedRectangle(cornerRadius: radius))
+        case .rounded(let r): return AnyShape(RoundedRectangle(cornerRadius: r))
         case .circle: return AnyShape(Circle())
         }
     }
+}
 
-    private func tintColor(_ tint: Color?) -> Color {
-        if let tint { return tint.opacity(0.35) }
-        return .clear
+// MARK: Modelo
+
+struct Reminder: Codable, Identifiable, Equatable {
+    var id: String = UUID().uuidString
+    var title: String
+    var note: String = ""
+    var date: Date
+    var done: Bool = false
+    var color: Int = 0
+    var updatedAt: Date = Date()
+}
+
+private let palette: [Color] = [
+    accent,
+    Color(red: 0.56, green: 0.66, blue: 1.0),
+    Color(red: 0.91, green: 0.66, blue: 0.79),
+    Color(red: 0.90, green: 0.72, blue: 0.48),
+    Color(red: 0.60, green: 0.57, blue: 0.91),
+    Color(red: 0.45, green: 0.79, blue: 0.75),
+    Color(red: 0.89, green: 0.50, blue: 0.50),
+    Color(red: 0.76, green: 0.76, blue: 0.76),
+]
+
+extension JSONEncoder {
+    static var lembre: JSONEncoder {
+        let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601; return e
+    }
+}
+extension JSONDecoder {
+    static var lembre: JSONDecoder {
+        let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601; return d
     }
 }
 
-// MARK: Relógio ASCII em tempo real (cache por segundo)
+// MARK: Store (local + Cloudflare sync)
 
-enum ASCIIClock {
-    private static let cols = 45
-    private static let rows = 23
+@MainActor
+final class Store: ObservableObject {
+    @Published var reminders: [Reminder] = []
+    @Published var username: String? = UserDefaults.standard.string(forKey: "lembre.username")
+    @Published var guest: Bool = UserDefaults.standard.bool(forKey: "lembre.guest")
+    @Published var status: String = ""
+    @Published var busy = false
 
-    // Cache de UMA entrada: chave = segundo do dia.
-    // TimelineView dispara 1x/s; qualquer re-render extra no mesmo
-    // segundo devolve a string pronta sem recomputar nada.
-    private static var cachedSecond = -1
-    private static var cachedString = AttributedString()
+    private var token: String? {
+        get { UserDefaults.standard.string(forKey: "lembre.token") }
+        set { UserDefaults.standard.set(newValue, forKey: "lembre.token") }
+    }
+    private var pushTask: Task<Void, Never>?
 
-    static func render(hour: Int, minute: Int, second: Int) -> AttributedString {
-        let key = hour * 3600 + minute * 60 + second
-        if key == cachedSecond { return cachedString }
-
-        let secAngle = Double(second) * 6.0
-        let minAngle = (Double(minute) + Double(second) / 60) * 6.0
-        let hrAngle = (Double(hour % 12) + Double(minute) / 60) * 30.0
-
-        // Ponteiros como segmentos em coordenadas normalizadas (-1...1).
-        // 0° = 12h, sentido horário. Comprimento em fração do raio.
-        func tip(_ degrees: Double, _ length: Double) -> (x: Double, y: Double) {
-            let rad = degrees * .pi / 180
-            return (sin(rad) * length, -cos(rad) * length)
-        }
-        let hourTip = tip(hrAngle, 0.52)
-        let minTip = tip(minAngle, 0.78)
-        let secTip = tip(secAngle, 0.86)
-        // Rastro do ponteiro de segundos: 2 ecos atrás, bem apagados.
-        let trail1 = tip(secAngle - 7, 0.86)
-        let trail2 = tip(secAngle - 14, 0.86)
-
-        func distanceToSegment(px: Double, py: Double,
-                               tx: Double, ty: Double) -> Double {
-            let len2 = tx * tx + ty * ty
-            let t = len2 == 0 ? 0 : max(0, min(1, (px * tx + py * ty) / len2))
-            let dx = px - t * tx, dy = py - t * ty
-            return (dx * dx + dy * dy).squareRoot()
-        }
-
-        var out = AttributedString()
-        var runText = ""
-        var runColor: Color? = nil
-        func flush() {
-            guard !runText.isEmpty else { return }
-            var part = AttributedString(runText)
-            if let runColor { part.foregroundColor = runColor }
-            out += part
-            runText = ""
-        }
-        func emit(_ ch: Character, _ color: Color) {
-            if color != runColor { flush(); runColor = color }
-            runText.append(ch)
-        }
-
-        for r in 0..<rows {
-            for c in 0..<cols {
-                let x = (Double(c) - Double(cols - 1) / 2) / (Double(cols) / 2)
-                let y = (Double(r) - Double(rows - 1) / 2) / (Double(rows) / 2)
-                let d = (x * x + y * y).squareRoot()
-
-                // Prioridade: centro > segundo > minuto > hora > rastro > aro > poeira
-                if d < 0.07 {
-                    emit("@", .white)
-                } else if distanceToSegment(px: x, py: y, tx: secTip.x, ty: secTip.y) < 0.045 {
-                    emit("*", accent)
-                } else if distanceToSegment(px: x, py: y, tx: minTip.x, ty: minTip.y) < 0.055 {
-                    emit("#", .white)
-                } else if distanceToSegment(px: x, py: y, tx: hourTip.x, ty: hourTip.y) < 0.075 {
-                    emit("%", .white.opacity(0.92))
-                } else if distanceToSegment(px: x, py: y, tx: trail1.x, ty: trail1.y) < 0.04 {
-                    emit("+", accent.opacity(0.35))
-                } else if distanceToSegment(px: x, py: y, tx: trail2.x, ty: trail2.y) < 0.04 {
-                    emit(".", accent.opacity(0.18))
-                } else if d > 0.88 && d < 1.0 {
-                    // Aro: densidade varia com o ângulo (vida sem animar)
-                    let a = atan2(y, x)
-                    let s = (sin(a * 3) + 1) / 2
-                    emit(s > 0.72 ? "@" : (s > 0.45 ? "#" : (s > 0.2 ? "%" : "*")),
-                         accent.opacity(0.85))
-                } else if d <= 0.88 {
-                    // Poeira determinística, bem rala
-                    let h = (c * 31 + r * 57) % 23
-                    emit(h == 0 ? "." : (h == 7 ? ":" : (h == 13 ? ";" : " ")),
-                         accent.opacity(0.30))
-                } else {
-                    emit(" ", .clear)
-                }
-            }
-            if r < rows - 1 { emit("\n", .clear) }
-        }
-        flush()
-
-        cachedSecond = key
-        cachedString = out
-        return out
+    private var fileURL: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("lembre-reminders.json")
     }
 
-    /// Fundo: poeira ASCII estática, opacidade mínima. Sem movimento = sem custo.
-    static let dust: String = {
-        let cols = 44, rows = 60
+    init() {
+        if let data = try? Data(contentsOf: fileURL),
+           let decoded = try? JSONDecoder.lembre.decode([Reminder].self, from: data) {
+            reminders = decoded
+        }
+        sort()
+    }
+
+    var loggedIn: Bool { username != nil && token != nil }
+    var next: Reminder? { reminders.first { !$0.done && $0.date > Date().addingTimeInterval(-3600) } }
+
+    private func sort() { reminders.sort { $0.date < $1.date } }
+
+    private func persist(push: Bool = true) {
+        sort()
+        if let data = try? JSONEncoder.lembre.encode(reminders) {
+            try? data.write(to: fileURL, options: .atomic)
+        }
+        scheduleNotifications()
+        if push && loggedIn { schedulePush() }
+    }
+
+    func add(_ r: Reminder) { reminders.append(r); persist() }
+    func toggle(_ r: Reminder) {
+        guard let i = reminders.firstIndex(where: { $0.id == r.id }) else { return }
+        reminders[i].done.toggle(); reminders[i].updatedAt = Date(); persist()
+    }
+    func snooze(_ r: Reminder, minutes: Int = 9) {
+        guard let i = reminders.firstIndex(where: { $0.id == r.id }) else { return }
+        reminders[i].date = Date().addingTimeInterval(Double(minutes) * 60)
+        reminders[i].done = false; reminders[i].updatedAt = Date(); persist()
+    }
+    func delete(_ r: Reminder) { reminders.removeAll { $0.id == r.id }; persist() }
+
+    // MARK: API
+
+    private struct AuthResponse: Decodable { var ok: Bool?; var token: String?; var username: String?; var error: String? }
+    private struct DataResponse: Decodable { var reminders: [Reminder]?; var updatedAt: Double?; var error: String? }
+    private struct DataPayload: Encodable { var reminders: [Reminder] }
+
+    private func request(_ path: String, method: String, body: Data? = nil, auth: Bool = false) async throws -> Data {
+        var req = URLRequest(url: URL(string: apiBase + path)!)
+        req.httpMethod = method
+        req.timeoutInterval = 20
+        req.setValue("application/json", forHTTPHeaderField: "content-type")
+        if auth, let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
+        req.httpBody = body
+        let (data, _) = try await URLSession.shared.data(for: req)
+        return data
+    }
+
+    func auth(username rawUser: String, password: String, register: Bool) async {
+        let user = rawUser.trimmingCharacters(in: .whitespaces).lowercased()
+        guard user.count >= 3 else { status = "usuario: minimo 3 letras"; return }
+        guard password.count >= 6 else { status = "senha: minimo 6 caracteres"; return }
+        busy = true; status = register ? "criando conta..." : "entrando..."
+        defer { busy = false }
+        do {
+            let body = try JSONSerialization.data(withJSONObject: ["username": user, "password": password])
+            let data = try await request(register ? "/register" : "/login", method: "POST", body: body)
+            let resp = try JSONDecoder().decode(AuthResponse.self, from: data)
+            guard let tok = resp.token, let name = resp.username else {
+                status = resp.error ?? "nao deu, tenta de novo"; return
+            }
+            token = tok; username = name; guest = false
+            UserDefaults.standard.set(name, forKey: "lembre.username")
+            UserDefaults.standard.set(false, forKey: "lembre.guest")
+            status = "ola, \(name) *"
+            await pull(mergeLocal: true)
+            schedulePush()
+        } catch {
+            status = "sem conexao com a nuvem, tenta de novo"
+        }
+    }
+
+    func continueAsGuest() {
+        guest = true
+        UserDefaults.standard.set(true, forKey: "lembre.guest")
+        status = "modo local: dados so neste iPhone"
+    }
+
+    func logout() {
+        Task { _ = try? await request("/logout", method: "POST", auth: true) }
+        token = nil; username = nil; guest = false
+        UserDefaults.standard.removeObject(forKey: "lembre.username")
+        UserDefaults.standard.set(false, forKey: "lembre.guest")
+        status = "saiu. dados locais continuam aqui"
+    }
+
+    func pull(mergeLocal: Bool = false) async {
+        guard loggedIn else { return }
+        do {
+            let data = try await request("/data", method: "GET", auth: true)
+            let resp = try JSONDecoder.lembre.decode(DataResponse.self, from: data)
+            if let remote = resp.reminders {
+                if mergeLocal {
+                    var merged = remote
+                    for local in reminders {
+                        if let i = merged.firstIndex(where: { $0.id == local.id }) {
+                            if local.updatedAt > merged[i].updatedAt { merged[i] = local }
+                        } else { merged.append(local) }
+                    }
+                    reminders = merged
+                } else {
+                    reminders = remote
+                }
+                persist(push: false)
+                status = "sincronizado * \(reminders.count) lembretes"
+            } else if let err = resp.error {
+                status = err
+            }
+        } catch {
+            status = "sync falhou, dados locais salvos"
+        }
+    }
+
+    private func schedulePush() {
+        pushTask?.cancel()
+        pushTask = Task {
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard !Task.isCancelled else { return }
+            await pushNow()
+        }
+    }
+
+    func pushNow() async {
+        guard loggedIn else { return }
+        do {
+            let body = try JSONEncoder.lembre.encode(DataPayload(reminders: reminders))
+            _ = try await request("/data", method: "PUT", body: body, auth: true)
+            status = "salvo na nuvem *"
+        } catch {
+            status = "salvo local, nuvem depois"
+        }
+    }
+
+    func syncNow() async {
+        guard loggedIn else { status = "entra numa conta pra sincronizar"; return }
+        busy = true; defer { busy = false }
+        await pull(mergeLocal: true)
+        await pushNow()
+    }
+
+    // MARK: Notificacoes locais
+
+    func requestNotifications() {
+        UNUserNotificationCenter.current()
+            .requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+    }
+
+    private func scheduleNotifications() {
+        let center = UNUserNotificationCenter.current()
+        center.removeAllPendingNotificationRequests()
+        for r in reminders where !r.done && r.date > Date() {
+            let content = UNMutableNotificationContent()
+            content.title = "[ Lembre ]"
+            content.body = r.title
+            content.sound = .default
+            content.interruptionLevel = .timeSensitive
+            let comps = Calendar.current.dateComponents(
+                [.year, .month, .day, .hour, .minute], from: r.date)
+            let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+            center.add(UNNotificationRequest(identifier: r.id, content: content, trigger: trigger))
+        }
+    }
+}
+
+// MARK: Fundo ASCII estatico (1x, custo zero)
+
+enum Dust {
+    static let text: String = {
         var lines: [String] = []
-        for r in 0..<rows {
+        for r in 0..<56 {
             var line = ""
-            for c in 0..<cols {
+            for c in 0..<44 {
                 let h = (c * 17 + r * 29 + (c * r) % 11) % 31
                 line.append(h == 0 ? "." : (h == 5 ? ":" : (h == 11 ? "+" : " ")))
             }
@@ -174,282 +280,88 @@ enum ASCIIClock {
     }()
 }
 
-// MARK: Tela
+// MARK: Tela principal
 
 struct ContentView: View {
+    @StateObject private var store = Store()
     @State private var tab = 0
-    @State private var selectedDay = 6
-    @State private var selectedRow: Int? = nil
-    @State private var done = false
-    @State private var showDigital = false
-    @State private var breathing = false
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-
-            // Poeira ASCII estática (1 Text, custo zero por frame)
-            Text(ASCIIArtDust.text)
+            Text(Dust.text)
                 .font(.system(size: 10, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.05))
-                .lineSpacing(2)
-                .fixedSize()
-                .allowsHitTesting(false)
+                .lineSpacing(2).fixedSize().allowsHitTesting(false)
 
-            VStack(spacing: 0) {
-                header
-                clock
-                    .padding(.top, 14)
-                nextReminder
-                    .padding(.top, 22)
-                actionButtons
-                    .padding(.top, 12)
-                upcoming
-                    .padding(.top, 14)
-                weekStrip
-                    .padding(.top, 16)
-                Spacer(minLength: 12)
-                homeBar
+            if !store.loggedIn && !store.guest {
+                LoginView(store: store)
+            } else {
+                VStack(spacing: 0) {
+                    header
+                    Group {
+                        switch tab {
+                        case 1: SettingsView(store: store)
+                        case 2: MakeView(store: store) { tab = 0 }
+                        default: HomeView(store: store) { tab = 2 }
+                        }
+                    }
+                    .frame(maxHeight: .infinity)
+                    homeBar
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, 8)
+                .padding(.bottom, 10)
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 8)
-            .padding(.bottom, 10)
         }
         .preferredColorScheme(.dark)
-        .onAppear { updateBreathing() }
-        .onChange(of: scenePhase) { _ in updateBreathing() }
+        .task {
+            if store.loggedIn { await store.pull(mergeLocal: true) }
+        }
     }
-
-    private func updateBreathing() {
-        breathing = scenePhase == .active && !reduceMotion
-    }
-
-    // MARK: Header [LBR] + perfil — os dois são botões de vidro
 
     private var header: some View {
-        HStack(alignment: .center) {
-            Button {
-                withAnimation(.snappy(duration: 0.28)) { tab = 0 }
-            } label: {
+        HStack {
+            Button { withAnimation(.snappy(duration: 0.28)) { tab = 0 } } label: {
                 Text("[LBR]")
                     .font(.system(size: 20, weight: .medium, design: .monospaced))
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 16)
-                    .frame(height: 44)
+                    .padding(.horizontal, 16).frame(height: 44)
                     .liquidGlass(.capsule)
-            }
-            .buttonStyle(.plain)
-
+            }.buttonStyle(.plain)
             Spacer()
-
-            Button {
-                // UI only: toque alterna o pontinho de notificação
-                withAnimation(.snappy(duration: 0.28)) { showDigital.toggle() }
-            } label: {
+            if !store.status.isEmpty {
+                Text(store.status)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .lineLimit(1)
+            }
+            Button { withAnimation(.snappy(duration: 0.28)) { tab = 1 } } label: {
                 ZStack(alignment: .bottomTrailing) {
                     Image(systemName: "person.crop.circle")
                         .font(.system(size: 24, weight: .light))
                         .foregroundStyle(.white.opacity(0.92))
                         .frame(width: 48, height: 48)
                         .liquidGlass(.circle)
-                    Circle()
-                        .fill(.red)
+                    Circle().fill(store.loggedIn ? accent : .red)
                         .frame(width: 10, height: 10)
                         .overlay(Circle().strokeBorder(.black, lineWidth: 1.5))
                         .offset(x: 1, y: 1)
                 }
-            }
-            .buttonStyle(.plain)
+            }.buttonStyle(.plain)
         }
     }
-
-    // MARK: Relógio ASCII em tempo real (1 update/segundo, cache por segundo)
-    // Tocar no relógio mostra/esconde a hora digital em cápsula de vidro.
-
-    private var clock: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let comps = Calendar.current.dateComponents(
-                [.hour, .minute, .second], from: context.date)
-            let h = comps.hour ?? 0, m = comps.minute ?? 0, s = comps.second ?? 0
-
-            Button {
-                withAnimation(.snappy(duration: 0.28)) { showDigital.toggle() }
-            } label: {
-                ZStack(alignment: .bottom) {
-                    Text(ASCIIClock.render(hour: h, minute: m, second: s))
-                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                        .lineSpacing(1)
-                        .fixedSize()
-                        .scaleEffect(breathing ? 1.015 : 0.995)
-                        .opacity(breathing ? 1.0 : 0.92)
-                        .animation(
-                            breathing
-                                ? .easeInOut(duration: 2.4).repeatForever(autoreverses: true)
-                                : .easeOut(duration: 0.3),
-                            value: breathing
-                        )
-
-                    if showDigital {
-                        Text(String(format: "%02d:%02d:%02d", h, m, s))
-                            .font(.system(size: 15, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 16)
-                            .frame(height: 36)
-                            .liquidGlass(.capsule, tint: accent.opacity(0.45))
-                            .offset(y: 10)
-                    }
-                }
-                .frame(height: 232)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    // MARK: Próximo lembrete — cápsula inteira é botão de vidro
-
-    private var nextReminder: some View {
-        Button {
-            withAnimation(.snappy(duration: 0.28)) { done.toggle() }
-        } label: {
-            HStack(spacing: 14) {
-                Image(systemName: done ? "checkmark" : "cube")
-                    .font(.system(size: 24, weight: .light))
-                    .foregroundStyle(done ? accent : .white)
-                    .frame(width: 58, height: 58)
-                    .liquidGlass(.rounded(19), tint: done ? accent.opacity(0.4) : nil)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(done ? "FEITO" : "NEXT")
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .tracking(1.6)
-                        .foregroundStyle(accent)
-                    Text("Estudar alemao")
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(.white)
-                        .strikethrough(done, color: accent)
-                    Text("hoje · 20:00")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.white.opacity(0.55))
-                }
-                Spacer()
-                Text("20:00")
-                    .font(.system(size: 20, weight: .light, design: .rounded))
-                    .foregroundStyle(.white)
-            }
-            .padding(16)
-            .contentShape(RoundedRectangle(cornerRadius: 26))
-            .liquidGlass(.rounded(26))
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: [FEITO] / [SNOOZE] — botões de vidro
-
-    private var actionButtons: some View {
-        HStack(spacing: 12) {
-            Button {
-                withAnimation(.snappy(duration: 0.28)) { done = true }
-            } label: {
-                Text("[FEITO]")
-                    .font(.system(size: 14, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.black)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 50)
-                    .liquidGlass(.capsule, tint: accent.opacity(0.85))
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                withAnimation(.snappy(duration: 0.28)) { done = false }
-            } label: {
-                Text("[SNOOZE 9]")
-                    .font(.system(size: 14, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 50)
-                    .liquidGlass(.capsule)
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    // MARK: Lista — cada linha é botão de vidro
-
-    private var upcoming: some View {
-        VStack(spacing: 10) {
-            row(index: 0, color: accent, name: "Beber agua", time: "21:30")
-            row(index: 1, color: .white.opacity(0.7), name: "Manga novo", time: "22:00")
-            row(index: 2, color: .white.opacity(0.4), name: "Dormir cedo", time: "23:15")
-        }
-    }
-
-    private func row(index: Int, color: Color, name: String, time: String) -> some View {
-        Button {
-            withAnimation(.snappy(duration: 0.28)) {
-                selectedRow = selectedRow == index ? nil : index
-            }
-        } label: {
-            HStack(spacing: 12) {
-                RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 3, height: 26)
-                Text(name)
-                    .font(.system(size: 16))
-                    .foregroundStyle(.white.opacity(0.92))
-                Spacer()
-                Text(time)
-                    .font(.system(size: 15, design: .monospaced))
-                    .foregroundStyle(selectedRow == index ? accent : .white.opacity(0.55))
-            }
-            .padding(.horizontal, 16)
-            .frame(height: 54)
-            .contentShape(RoundedRectangle(cornerRadius: 19))
-            .liquidGlass(.rounded(19),
-                         tint: selectedRow == index ? accent.opacity(0.35) : nil)
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: Semana — cada dia é botão circular de vidro
-
-    private var weekStrip: some View {
-        HStack(spacing: 8) {
-            ForEach(Array(["S", "T", "Q", "Q", "S", "S", "D"].enumerated()), id: \.offset) { i, d in
-                Button {
-                    withAnimation(.snappy(duration: 0.28)) { selectedDay = i }
-                } label: {
-                    Text(d)
-                        .font(.system(size: 13, weight: selectedDay == i ? .bold : .regular,
-                                      design: .monospaced))
-                        .foregroundStyle(selectedDay == i ? .black : .white.opacity(0.6))
-                        .frame(width: 40, height: 40)
-                        .liquidGlass(.circle,
-                                     tint: selectedDay == i ? accent.opacity(0.9) : nil)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    // MARK: HomeBar Liquid Glass [HOME] [STNGS] [MAKE] (aprovada — mantida)
-    // Barra de vidro + item selecionado com cápsula de vidro própria.
 
     private var homeBar: some View {
         HStack(spacing: 4) {
             ForEach(Array(["[HOME]", "[STNGS]", "[MAKE]"].enumerated()), id: \.offset) { i, label in
-                Button {
-                    withAnimation(.snappy(duration: 0.28)) { tab = i }
-                } label: {
+                Button { withAnimation(.snappy(duration: 0.28)) { tab = i } } label: {
                     Text(label)
                         .font(.system(size: 14, weight: .semibold, design: .monospaced))
                         .foregroundStyle(tab == i ? .white : .white.opacity(0.45))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 48)
-                        .liquidGlass(.capsule,
-                                     tint: tab == i ? .white.opacity(0.35) : nil)
-                }
-                .buttonStyle(.plain)
+                        .frame(maxWidth: .infinity).frame(height: 48)
+                        .liquidGlass(.capsule, tint: tab == i ? .white.opacity(0.35) : nil)
+                }.buttonStyle(.plain)
             }
         }
         .padding(6)
@@ -457,11 +369,340 @@ struct ContentView: View {
     }
 }
 
-// Poeira de fundo separada para não misturar com o render do relógio.
-enum ASCIIArtDust {
-    static let text = ASCIIClock.dust
+// MARK: Login
+
+struct LoginView: View {
+    @ObservedObject var store: Store
+    @State private var username = ""
+    @State private var password = ""
+    @State private var register = false
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Spacer()
+            Text("[ Lembre ]")
+                .font(.system(size: 34, weight: .medium, design: .monospaced))
+                .foregroundStyle(.white)
+            Text("teus lembretes, salvos na nuvem")
+                .font(.system(size: 13, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.5))
+
+            VStack(spacing: 12) {
+                TextField("usuario", text: $username)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .font(.system(size: 16, design: .monospaced))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 18).frame(height: 54)
+                    .liquidGlass(.rounded(19), interactive: false)
+                SecureField("senha (min. 6)", text: $password)
+                    .font(.system(size: 16, design: .monospaced))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 18).frame(height: 54)
+                    .liquidGlass(.rounded(19), interactive: false)
+            }
+            .padding(.top, 12)
+
+            Button {
+                Task { await store.auth(username: username, password: password, register: register) }
+            } label: {
+                Text(store.busy ? "[ ... ]" : (register ? "[ CRIAR CONTA ]" : "[ ENTRAR ]"))
+                    .font(.system(size: 15, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.black)
+                    .frame(maxWidth: .infinity).frame(height: 54)
+                    .liquidGlass(.capsule, tint: accent.opacity(0.9))
+            }.buttonStyle(.plain).disabled(store.busy)
+
+            Button {
+                withAnimation(.snappy(duration: 0.28)) { register.toggle() }
+            } label: {
+                Text(register ? "ja tenho conta, entrar" : "primeira vez? criar conta")
+                    .font(.system(size: 13, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .padding(.horizontal, 16).frame(height: 40)
+                    .liquidGlass(.capsule)
+            }.buttonStyle(.plain)
+
+            if !store.status.isEmpty {
+                Text(store.status)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(accent)
+                    .multilineTextAlignment(.center)
+            }
+
+            Spacer()
+            Button { store.continueAsGuest() } label: {
+                Text("[ continuar sem conta ]")
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.45))
+                    .padding(.horizontal, 14).frame(height: 36)
+                    .liquidGlass(.capsule)
+            }.buttonStyle(.plain)
+        }
+        .padding(.horizontal, 28)
+        .padding(.vertical, 16)
+    }
 }
 
-#Preview {
-    ContentView()
+// MARK: Home — relogio digital com segundos + lembretes reais
+
+struct HomeView: View {
+    @ObservedObject var store: Store
+    var goMake: () -> Void
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 14) {
+                digitalClock.padding(.top, 18)
+                if let next = store.next {
+                    nextCard(next)
+                    HStack(spacing: 12) {
+                        glassButton("[FEITO]", tint: accent.opacity(0.85), dark: true) { store.toggle(next) }
+                        glassButton("[SNOOZE 9]", tint: nil, dark: false) { store.snooze(next) }
+                    }
+                } else {
+                    emptyCard
+                }
+                ForEach(store.reminders.filter { $0.id != store.next?.id }) { r in
+                    row(r)
+                }
+                Color.clear.frame(height: 8)
+            }
+        }
+    }
+
+    private var digitalClock: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let c = Calendar.current.dateComponents([.hour, .minute, .second, .weekday, .day, .month], from: context.date)
+            VStack(spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0))
+                        .font(.system(size: 68, weight: .light, design: .rounded))
+                        .foregroundStyle(.white)
+                    Text(String(format: "%02d", c.second ?? 0))
+                        .font(.system(size: 26, weight: .light, design: .monospaced))
+                        .foregroundStyle(accent)
+                }
+                Text(dayLabel(weekday: c.weekday ?? 1, day: c.day ?? 1, month: c.month ?? 1))
+                    .font(.system(size: 12, design: .monospaced))
+                    .tracking(1.4)
+                    .foregroundStyle(.white.opacity(0.5))
+            }
+        }
+    }
+
+    private func dayLabel(weekday: Int, day: Int, month: Int) -> String {
+        let names = ["", "DOMINGO", "SEGUNDA", "TERCA", "QUARTA", "QUINTA", "SEXTA", "SABADO"]
+        return "\(names[min(max(weekday, 1), 7)]) · \(day)/\(month)"
+    }
+
+    private func nextCard(_ r: Reminder) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: "cube")
+                .font(.system(size: 24, weight: .light))
+                .foregroundStyle(.white)
+                .frame(width: 58, height: 58)
+                .liquidGlass(.rounded(19), tint: palette[r.color % palette.count].opacity(0.4))
+            VStack(alignment: .leading, spacing: 3) {
+                Text("NEXT").font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .tracking(1.6).foregroundStyle(accent)
+                Text(r.title).font(.system(size: 17, weight: .medium)).foregroundStyle(.white)
+                Text(timeLabel(r.date)).font(.system(size: 13)).foregroundStyle(.white.opacity(0.55))
+            }
+            Spacer()
+            Text(shortTime(r.date))
+                .font(.system(size: 20, weight: .light, design: .rounded))
+                .foregroundStyle(.white)
+        }
+        .padding(16)
+        .liquidGlass(.rounded(26), interactive: false)
+    }
+
+    private var emptyCard: some View {
+        Button { goMake() } label: {
+            VStack(spacing: 6) {
+                Text("nada agendado.").font(.system(size: 17, weight: .medium)).foregroundStyle(.white)
+                Text("[ + ] criar o primeiro").font(.system(size: 12, design: .monospaced)).foregroundStyle(accent)
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 26)
+            .liquidGlass(.rounded(26))
+        }.buttonStyle(.plain)
+    }
+
+    private func row(_ r: Reminder) -> some View {
+        HStack(spacing: 12) {
+            Button { store.toggle(r) } label: {
+                Image(systemName: r.done ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 20, weight: .light))
+                    .foregroundStyle(r.done ? accent : .white.opacity(0.6))
+                    .frame(width: 40, height: 40)
+                    .liquidGlass(.circle, tint: r.done ? accent.opacity(0.35) : nil)
+            }.buttonStyle(.plain)
+            RoundedRectangle(cornerRadius: 2)
+                .fill(palette[r.color % palette.count]).frame(width: 3, height: 26)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(r.title).font(.system(size: 16))
+                    .foregroundStyle(.white.opacity(r.done ? 0.4 : 0.92))
+                    .strikethrough(r.done, color: accent)
+                Text(timeLabel(r.date)).font(.system(size: 12)).foregroundStyle(.white.opacity(0.45))
+            }
+            Spacer()
+            Text(shortTime(r.date)).font(.system(size: 15, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.55))
+            Button { store.delete(r) } label: {
+                Text("[x]").font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .frame(width: 38, height: 38)
+                    .liquidGlass(.circle)
+            }.buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12).frame(height: 60)
+        .liquidGlass(.rounded(19), interactive: false)
+    }
+
+    private func glassButton(_ label: String, tint: Color?, dark: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label).font(.system(size: 14, weight: .bold, design: .monospaced))
+                .foregroundStyle(dark ? .black : .white)
+                .frame(maxWidth: .infinity).frame(height: 50)
+                .liquidGlass(.capsule, tint: tint)
+        }.buttonStyle(.plain)
+    }
+
+    private func shortTime(_ d: Date) -> String {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+        return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
+    }
+    private func timeLabel(_ d: Date) -> String {
+        let cal = Calendar.current
+        if cal.isDateInToday(d) { return "hoje" }
+        if cal.isDateInTomorrow(d) { return "amanha" }
+        let c = cal.dateComponents([.day, .month], from: d)
+        return "\(c.day ?? 1)/\(c.month ?? 1)"
+    }
 }
+
+// MARK: Make — criar lembrete de verdade
+
+struct MakeView: View {
+    @ObservedObject var store: Store
+    var done: () -> Void
+    @State private var title = ""
+    @State private var date = Date().addingTimeInterval(3600)
+    @State private var color = 0
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("[MAKE]").font(.system(size: 22, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.white).padding(.top, 18)
+                TextField("o que lembrar?", text: $title)
+                    .font(.system(size: 17)).foregroundStyle(.white)
+                    .padding(.horizontal, 18).frame(height: 56)
+                    .liquidGlass(.rounded(19), interactive: false)
+
+                DatePicker("quando", selection: $date, in: Date()...)
+                    .datePickerStyle(.graphical)
+                    .colorScheme(.dark)
+                    .tint(accent)
+                    .padding(12)
+                    .liquidGlass(.rounded(22), interactive: false)
+
+                HStack(spacing: 10) {
+                    ForEach(palette.indices, id: \.self) { i in
+                        Button { withAnimation(.snappy(duration: 0.25)) { color = i } } label: {
+                            Circle().fill(palette[i]).frame(width: 30, height: 30)
+                                .overlay(Circle().strokeBorder(.white, lineWidth: color == i ? 2 : 0))
+                                .frame(width: 40, height: 40)
+                                .liquidGlass(.circle, tint: color == i ? palette[i].opacity(0.45) : nil)
+                        }.buttonStyle(.plain)
+                    }
+                }
+
+                Button {
+                    let name = title.trimmingCharacters(in: .whitespaces)
+                    guard !name.isEmpty else { return }
+                    store.requestNotifications()
+                    store.add(Reminder(title: name, date: date, color: color))
+                    title = ""
+                    done()
+                } label: {
+                    Text("[ SALVAR LEMBRETE ]")
+                        .font(.system(size: 15, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.black)
+                        .frame(maxWidth: .infinity).frame(height: 54)
+                        .liquidGlass(.capsule, tint: accent.opacity(0.9))
+                }.buttonStyle(.plain)
+                .opacity(title.trimmingCharacters(in: .whitespaces).isEmpty ? 0.45 : 1)
+
+                Text(store.loggedIn ? "salva local + nuvem da tua conta" : "salva so neste iPhone (sem conta)")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.45))
+            }
+        }
+    }
+}
+
+// MARK: Settings
+
+struct SettingsView: View {
+    @ObservedObject var store: Store
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("[STNGS]").font(.system(size: 22, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.white).padding(.top, 18)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("CONTA").font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .tracking(1.6).foregroundStyle(accent)
+                    Text(store.username.map { "@\($0)" } ?? "sem conta (local)")
+                        .font(.system(size: 17, weight: .medium)).foregroundStyle(.white)
+                    Text(store.loggedIn ? "dados sincronizados na Cloudflare" : "dados so neste aparelho")
+                        .font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .liquidGlass(.rounded(22), interactive: false)
+
+                if store.loggedIn {
+                    settingButton("[ SINCRONIZAR AGORA ]", tint: accent.opacity(0.85), dark: true) {
+                        Task { await store.syncNow() }
+                    }
+                    settingButton("[ SAIR DA CONTA ]", tint: nil, dark: false) { store.logout() }
+                } else {
+                    settingButton("[ ENTRAR / CRIAR CONTA ]", tint: accent.opacity(0.85), dark: true) {
+                        store.guest = false
+                        UserDefaults.standard.set(false, forKey: "lembre.guest")
+                    }
+                }
+
+                settingButton("[ PERMITIR NOTIFICACOES ]", tint: nil, dark: false) {
+                    store.requestNotifications()
+                }
+
+                if !store.status.isEmpty {
+                    Text(store.status).font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(accent)
+                }
+
+                Text("[LBR] LEMBRE · 3.0\nfeito pra lembrar.")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.35))
+                    .padding(.top, 10)
+            }
+        }
+    }
+
+    private func settingButton(_ label: String, tint: Color?, dark: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label).font(.system(size: 14, weight: .bold, design: .monospaced))
+                .foregroundStyle(dark ? .black : .white)
+                .frame(maxWidth: .infinity).frame(height: 52)
+                .liquidGlass(.capsule, tint: tint)
+        }.buttonStyle(.plain)
+    }
+}
+
+#Preview { ContentView() }
