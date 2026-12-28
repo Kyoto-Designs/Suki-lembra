@@ -3,35 +3,35 @@ import Combine
 import UserNotifications
 import ActivityKit
 import PhotosUI
-import Security
 #if canImport(UIKit)
 import UIKit
 #endif
 
-// MARK: - [ Lembre ] 3.4 — consolidacao: Keychain, recorrencia,
-// snooze inteligente, orbita meia-noite/atrasados, sync por ID com
-// tombstones + retry, guest local persistente separado da conta.
-// 3.3 — blur gradual nas bordas do scroll,
-// conta 100% servidor (logout limpa local), assinatura orbita do dia.
-// 3.2 — responsivo (safe area/Dynamic Type), conta
-// por email com codigo, foto de perfil, deletar conta, Sync simples.
+// MARK: - [ Lembre ] 3.2-fixed + 4.0 Digital Instrument (Lime Balanced)
+// Base 3.2 (a melhor, Pan) + P0: icone [ L ] valido, notificacoes por
+// diff com IDs estaveis, persistencia com backup, sync/delete testados.
+// UI 4.0 sobre a 3.2: tokens, grafite solido, glass so interativo,
+// Home editorial + Memory Signal, MAKE titulo protagonista.
 // mais configs, animacoes leves, Live Activity. Login + MAKE (favoritos
 // do Pan) mantidos; tudo botao Liquid Glass oficial.
 // Performance: relogio 1x/s (so texto), fundo ASCII estatico 1x,
 // animacoes so transform/opacity, sync so quando muda. Nada por frame.
 // Backend: lembre-api.pages.dev (Sync).
 
-private let apiBase = "https://lembre-api.lembre-pan.workers.dev"
+private let apiBase = "https://lembre-api.pages.dev"
 
-// DIGITAL INSTRUMENT — Quiet Power (direcao 3.4)
-private let lembreBG = Color(red: 0.031, green: 0.039, blue: 0.035)      // #080A09
-private let lembreCard = Color(red: 0.082, green: 0.098, blue: 0.082)    // #151915
-private let lembreBorder = Color(red: 0.145, green: 0.165, blue: 0.149)  // #252A26
-private let lembreText = Color(red: 0.945, green: 0.949, blue: 0.925)    // #F1F2EC
-private let lembreMuted = Color(red: 0.522, green: 0.545, blue: 0.518)   // #858B84
+// Tokens 4.0 Digital Instrument — Lime Balanced
+enum D {
+    static let bg = Color(red: 0.063, green: 0.067, blue: 0.063)       // #101110
+    static let surface = Color(red: 0.098, green: 0.110, blue: 0.098)  // #191C19
+    static let elevated = Color(red: 0.145, green: 0.165, blue: 0.145) // #252A25
+    static let lime = Color(red: 0.776, green: 0.953, blue: 0.416)     // #C6F36A
+    static let paper = Color(red: 0.941, green: 0.941, blue: 0.914)    // #F0F0E9
+    static let muted = Color(red: 0.573, green: 0.596, blue: 0.561)    // #92988F
+}
 
 private let palette: [Color] = [
-    Color(red: 0.71, green: 0.95, blue: 0.42), // #B4F36A
+    Color(red: 0.776, green: 0.953, blue: 0.416), // #C6F36A lime 4.0
     Color(red: 0.56, green: 0.66, blue: 1.0),
     Color(red: 0.91, green: 0.66, blue: 0.79),
     Color(red: 0.90, green: 0.72, blue: 0.48),
@@ -154,19 +154,6 @@ enum L {
         "remaining": ["pt": "restam", "en": "left", "de": "uebrig", "it": "restano", "es": "quedan"],
         "allDone": ["pt": "tudo feito *", "en": "all done *", "de": "alles fertig *", "it": "tutto fatto *", "es": "todo hecho *"],
         "hello": ["pt": "ola", "en": "hi", "de": "hallo", "it": "ciao", "es": "hola"],
-        "repeat": ["pt": "REPETIR", "en": "REPEAT", "de": "WIEDERHOLEN", "it": "RIPETI", "es": "REPETIR"],
-        "once": ["pt": "uma vez", "en": "once", "de": "einmal", "it": "una volta", "es": "una vez"],
-        "daily": ["pt": "todo dia", "en": "every day", "de": "jeden Tag", "it": "ogni giorno", "es": "cada dia"],
-        "weekly": ["pt": "semanal", "en": "weekly", "de": "woechentlich", "it": "settimanale", "es": "semanal"],
-        "overdue": ["pt": "atrasado", "en": "overdue", "de": "ueberfaellig", "it": "in ritardo", "es": "atrasado"],
-        "now": ["pt": "agora", "en": "now", "de": "jetzt", "it": "ora", "es": "ahora"],
-        "afterLunch": ["pt": "depois do almoco", "en": "after lunch", "de": "nach dem Mittag", "it": "dopo pranzo", "es": "despues de comer"],
-        "tomorrowMorning": ["pt": "amanha de manha", "en": "tomorrow morning", "de": "morgen frueh", "it": "domani mattina", "es": "manana por la manana"],
-        "nextTime": ["pt": "proxima", "en": "next", "de": "naechste", "it": "prossima", "es": "proxima"],
-        "allClear": ["pt": "[ ALL CLEAR ]", "en": "[ ALL CLEAR ]", "de": "[ ALLES KLAR ]", "it": "[ TUTTO LIBERO ]", "es": "[ TODO LIBRE ]"],
-        "dayYours": ["pt": "o dia e teu.", "en": "your day is yours.", "de": "der Tag gehoert dir.", "it": "la giornata e tua.", "es": "el dia es tuyo."],
-        "preferences": ["pt": "PREFERENCIAS", "en": "PREFERENCES", "de": "EINSTELLUNGEN", "it": "PREFERENZE", "es": "PREFERENCIAS"],
-        "guestSaved": ["pt": "salvo neste iPhone (sem conta)", "en": "saved on this iPhone (no account)", "de": "auf diesem iPhone gespeichert", "it": "salvato su questo iPhone", "es": "guardado en este iPhone"],
     ]
 }
 
@@ -177,61 +164,48 @@ final class Prefs: ObservableObject {
     private let ud = UserDefaults.standard
     @Published var lang: Lang { didSet { ud.set(lang.rawValue, forKey: "lembre.lang") } }
     @Published var followSystemLang: Bool { didSet { ud.set(followSystemLang, forKey: "lembre.followSystemLang") } }
-    // Conta/perfil/configs: SO servidor. Nada disso grava local (3.3);
-    // didSet so avisa pra sincronizar quando logado.
-    var onAccountChange: (() -> Void)?
-    var applyingRemote = false
-    private func changed() { if !applyingRemote { onAccountChange?() } }
-    @Published var photoData: Data? { didSet { changed() } }
-    @Published var notifyDue: Bool { didSet { changed() } }
-    @Published var displayName: String { didSet { changed() } }
-    @Published var bio: String { didSet { changed() } }
-    @Published var avatar: String { didSet { changed() } }
-    @Published var accentIdx: Int { didSet { changed() } }
-    @Published var haptics: Bool { didSet { changed() } }
-    @Published var animations: Bool { didSet { changed() } }
-    @Published var showSeconds: Bool { didSet { changed() } }
-    @Published var hour24: Bool { didSet { changed() } }
-    @Published var snoozeMin: Int { didSet { changed() } }
-    @Published var notifyDone: Bool { didSet { changed() } }
-    @Published var soundOn: Bool { didSet { changed() } }
-    @Published var badgeOn: Bool { didSet { changed() } }
-    @Published var showDone: Bool { didSet { changed() } }
-    @Published var dust: Int { didSet { changed() } }
-    @Published var liveAuto: Bool { didSet { changed() } }
+    @Published var photoData: Data? { didSet { ud.set(photoData, forKey: "lembre.photoData") } }
+    @Published var notifyDue: Bool { didSet { ud.set(notifyDue, forKey: "lembre.notifyDue") } }
+    @Published var displayName: String { didSet { ud.set(displayName, forKey: "lembre.displayName") } }
+    @Published var bio: String { didSet { ud.set(bio, forKey: "lembre.bio") } }
+    @Published var avatar: String { didSet { ud.set(avatar, forKey: "lembre.avatar") } }
+    @Published var accentIdx: Int { didSet { ud.set(accentIdx, forKey: "lembre.accentIdx") } }
+    @Published var haptics: Bool { didSet { ud.set(haptics, forKey: "lembre.haptics") } }
+    @Published var animations: Bool { didSet { ud.set(animations, forKey: "lembre.animations") } }
+    @Published var showSeconds: Bool { didSet { ud.set(showSeconds, forKey: "lembre.showSeconds") } }
+    @Published var hour24: Bool { didSet { ud.set(hour24, forKey: "lembre.hour24") } }
+    @Published var snoozeMin: Int { didSet { ud.set(snoozeMin, forKey: "lembre.snoozeMin") } }
+    @Published var notifyDone: Bool { didSet { ud.set(notifyDone, forKey: "lembre.notifyDone") } }
+    @Published var soundOn: Bool { didSet { ud.set(soundOn, forKey: "lembre.soundOn") } }
+    @Published var badgeOn: Bool { didSet { ud.set(badgeOn, forKey: "lembre.badgeOn") } }
+    @Published var showDone: Bool { didSet { ud.set(showDone, forKey: "lembre.showDone") } }
+    @Published var dust: Int { didSet { ud.set(dust, forKey: "lembre.dust") } }
+    @Published var liveAuto: Bool { didSet { ud.set(liveAuto, forKey: "lembre.liveAuto") } }
 
     init() {
         let d = UserDefaults.standard
         // Padrao: seguir o idioma do sistema (migracao 3.2 liga uma vez).
         followSystemLang = d.object(forKey: "lembre.followSystemLang") as? Bool ?? true
         lang = Lang(rawValue: d.string(forKey: "lembre.lang") ?? "") ?? Prefs.systemLang
-        // Defaults limpos: perfil/configs vem do servidor ao logar.
-        photoData = nil; notifyDue = true; displayName = ""; bio = ""
-        avatar = "person.crop.circle"; accentIdx = 0; haptics = true
-        animations = true; showSeconds = true; hour24 = true; snoozeMin = 9
-        notifyDone = true; soundOn = true; badgeOn = true; showDone = true
-        dust = 1; liveAuto = false
-        Prefs.wipeLegacyLocal()
+        photoData = d.data(forKey: "lembre.photoData")
+        notifyDue = d.object(forKey: "lembre.notifyDue") as? Bool ?? true
+        displayName = d.string(forKey: "lembre.displayName") ?? ""
+        bio = d.string(forKey: "lembre.bio") ?? ""
+        avatar = d.string(forKey: "lembre.avatar") ?? "person.crop.circle"
+        accentIdx = d.object(forKey: "lembre.accentIdx") as? Int ?? 0
+        haptics = d.object(forKey: "lembre.haptics") as? Bool ?? true
+        animations = d.object(forKey: "lembre.animations") as? Bool ?? true
+        showSeconds = d.object(forKey: "lembre.showSeconds") as? Bool ?? true
+        hour24 = d.object(forKey: "lembre.hour24") as? Bool ?? true
+        snoozeMin = d.object(forKey: "lembre.snoozeMin") as? Int ?? 9
+        notifyDone = d.object(forKey: "lembre.notifyDone") as? Bool ?? true
+        soundOn = d.object(forKey: "lembre.soundOn") as? Bool ?? true
+        badgeOn = d.object(forKey: "lembre.badgeOn") as? Bool ?? true
+        showDone = d.object(forKey: "lembre.showDone") as? Bool ?? true
+        dust = d.object(forKey: "lembre.dust") as? Int ?? 1
+        liveAuto = d.object(forKey: "lembre.liveAuto") as? Bool ?? false
     }
 
-    static func wipeLegacyLocal() {
-        for k in ["lembre.photoData","lembre.displayName","lembre.bio","lembre.avatar",
-                  "lembre.accentIdx","lembre.haptics","lembre.animations","lembre.showSeconds",
-                  "lembre.hour24","lembre.snoozeMin","lembre.notifyDone","lembre.soundOn",
-                  "lembre.badgeOn","lembre.showDone","lembre.dust","lembre.liveAuto","lembre.notifyDue"] {
-            UserDefaults.standard.removeObject(forKey: k)
-        }
-    }
-    /// Logout/troca de conta: volta tudo ao padrao, sem rastro da conta.
-    func resetAccount() {
-        applyingRemote = true
-        photoData = nil; displayName = ""; bio = ""; avatar = "person.crop.circle"
-        accentIdx = 0; notifyDue = true; haptics = true; animations = true
-        showSeconds = true; hour24 = true; snoozeMin = 9; notifyDone = true
-        soundOn = true; badgeOn = true; showDone = true; dust = 1; liveAuto = false
-        applyingRemote = false
-        Prefs.wipeLegacyLocal()
-    }
     static var systemLang: Lang {
         for pref in Locale.preferredLanguages {
             let code = String(pref.prefix(2)).lowercased()
@@ -240,8 +214,13 @@ final class Prefs: ObservableObject {
         return .en
     }
     var effectiveLang: Lang { followSystemLang ? Prefs.systemLang : lang }
+    /// Apaga perfil local (delete account): foto/nome/bio/avatar/cor.
+    func resetAccount() {
+        photoData = nil; displayName = ""; bio = ""
+        avatar = "person.crop.circle"; accentIdx = 0
+    }
     var accent: Color { palette[((accentIdx % palette.count) + palette.count) % palette.count] }
-    var anim: Animation? { animations ? .snappy(duration: 0.24) : nil }
+    var anim: Animation? { animations ? .snappy(duration: 0.32) : nil }
     func t(_ key: String) -> String { L.t(key, effectiveLang) }
     func buzz(success: Bool = false) {
         guard haptics else { return }
@@ -279,21 +258,21 @@ extension Font {
 enum GlassShape { case capsule, rounded(CGFloat), circle }
 
 extension View {
-    /// Superficie padrao Quiet Power: grafite solido + borda fina.
-    /// Menos capsulas de vidro; glass de verdade so homebar/flutuantes.
     func liquidGlass(_ shape: GlassShape, tint: Color? = nil, interactive: Bool = true) -> some View {
-        self.background(lembreCard, in: anyShape(shape))
-            .background((tint ?? .clear).opacity(tint == nil ? 0 : 0.55), in: anyShape(shape))
-            .overlay(anyShape(shape).stroke(lembreBorder, lineWidth: 1))
-    }
-    @ViewBuilder
-    func trueGlass(_ shape: GlassShape, tint: Color? = nil, interactive: Bool = true) -> some View {
+        if !interactive {
+            // 4.0: card/campo = grafite solido + divisoria fina.
+            // Liquid Glass fica so pra homebar/botoes/flutuantes.
+            return AnyView(self
+                .background(D.surface, in: anyShape(shape))
+                .background((tint ?? .clear).opacity(tint == nil ? 0 : 0.22), in: anyShape(shape))
+                .overlay(anyShape(shape).stroke(D.paper.opacity(0.09), lineWidth: 1)))
+        }
         if #available(iOS 26.0, *) {
-            self.glassEffect(glassValue(tint: tint, interactive: interactive), in: anyShape(shape))
+            return AnyView(self.glassEffect(glassValue(tint: tint, interactive: interactive), in: anyShape(shape)))
         } else {
-            self.background(.ultraThinMaterial, in: anyShape(shape))
+            return AnyView(self.background(.ultraThinMaterial, in: anyShape(shape))
                 .background((tint ?? .clear).opacity(tint == nil ? 0 : 0.35), in: anyShape(shape))
-                .overlay(anyShape(shape).stroke(.white.opacity(0.15), lineWidth: 1))
+                .overlay(anyShape(shape).stroke(D.paper.opacity(0.12), lineWidth: 1)))
         }
     }
     @available(iOS 26.0, *)
@@ -333,50 +312,16 @@ struct Reminder: Codable, Identifiable, Equatable {
     var color: Int = 0
     var icon: String = "cube"
     var updatedAt: Date = Date()
-    // 3.4: recorrencia + tombstone de exclusao (sync por ID)
-    var repeatRule: String = "none" // none | daily | weekly
-    var weekdays: [Int] = []        // 1=dom ... 7=sab (weekly)
-    var deleted: Bool = false
 
     init(id: String = UUID().uuidString, title: String, note: String = "",
          date: Date, done: Bool = false, color: Int = 0,
-         icon: String = "cube", updatedAt: Date = Date(),
-         repeatRule: String = "none", weekdays: [Int] = [], deleted: Bool = false) {
+         icon: String = "cube", updatedAt: Date = Date()) {
         self.id = id; self.title = title; self.note = note; self.date = date
         self.done = done; self.color = color; self.icon = icon; self.updatedAt = updatedAt
-        self.repeatRule = repeatRule; self.weekdays = weekdays; self.deleted = deleted
-    }
-
-    var isRecurring: Bool { repeatRule == "daily" || repeatRule == "weekly" }
-
-    /// Proxima ocorrencia depois de `from`, mantendo o horario local
-    /// (Calendar trata virada de dia/mes e horario de verao).
-    func nextOccurrence(after from: Date, calendar cal: Calendar = .current) -> Date? {
-        switch repeatRule {
-        case "daily":
-            var d = date
-            while d <= from {
-                guard let n = cal.date(byAdding: .day, value: 1, to: d) else { return nil }
-                d = n
-            }
-            return d
-        case "weekly":
-            let days = weekdays.isEmpty ? [cal.component(.weekday, from: date)] : weekdays
-            var d = date
-            for _ in 0..<370 {
-                if d > from && days.contains(cal.component(.weekday, from: d)) { return d }
-                guard let n = cal.date(byAdding: .day, value: 1, to: d) else { return nil }
-                d = n
-            }
-            return nil
-        default:
-            return nil
-        }
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, title, note, date, done, color, icon, updatedAt
-        case repeatRule, weekdays, deleted
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -388,9 +333,6 @@ struct Reminder: Codable, Identifiable, Equatable {
         color = try c.decodeIfPresent(Int.self, forKey: .color) ?? 0
         icon = try c.decodeIfPresent(String.self, forKey: .icon) ?? "cube"
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
-        repeatRule = try c.decodeIfPresent(String.self, forKey: .repeatRule) ?? "none"
-        weekdays = try c.decodeIfPresent([Int].self, forKey: .weekdays) ?? []
-        deleted = try c.decodeIfPresent(Bool.self, forKey: .deleted) ?? false
     }
 }
 
@@ -431,8 +373,10 @@ final class NotifDelegate: NSObject, UNUserNotificationCenterDelegate {
 
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse) async {
-        let id = response.notification.request.identifier
-        guard !id.hasPrefix("done-") else { return }
+        let rawID = response.notification.request.identifier
+        guard !rawID.hasPrefix("done-") else { return }
+        // IDs estaveis "lembre-<id>" (legado sem prefixo tambem aceito)
+        let id = rawID.hasPrefix("lembre-") ? String(rawID.dropFirst(7)) : rawID
         let action = response.actionIdentifier
         await MainActor.run {
             guard let store, let r = store.reminders.first(where: { $0.id == id }) else { return }
@@ -442,45 +386,6 @@ final class NotifDelegate: NSObject, UNUserNotificationCenterDelegate {
                 store.snooze(r)
             }
         }
-    }
-}
-
-// MARK: Keychain — token de sessao fora do UserDefaults (3.4)
-
-enum KeychainStore {
-    private static let service = "com.kyoto.sukilembra"
-    private static let account = "session-token"
-    static func save(_ value: String) {
-        delete()
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecValueData as String: Data(value.utf8),
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-        ]
-        SecItemAdd(query as CFDictionary, nil)
-    }
-    static func load() -> String? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-              let data = item as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
-    }
-    static func delete() {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-        ]
-        SecItemDelete(query as CFDictionary)
     }
 }
 
@@ -500,69 +405,36 @@ final class Store: ObservableObject {
     weak var prefs: Prefs?
     private var toastTask: Task<Void, Never>?
 
-    private var cachedToken: String? = nil
-    private var tokenLoaded = false
     private var token: String? {
-        get {
-            if !tokenLoaded {
-                tokenLoaded = true
-                cachedToken = KeychainStore.load()
-                if cachedToken == nil,
-                   let legacy = UserDefaults.standard.string(forKey: "lembre.token") {
-                    // migracao 3.4: UserDefaults -> Keychain, apaga o antigo
-                    cachedToken = legacy
-                    KeychainStore.save(legacy)
-                }
-                UserDefaults.standard.removeObject(forKey: "lembre.token")
-            }
-            return cachedToken
-        }
-        set {
-            tokenLoaded = true
-            cachedToken = newValue
-            if let newValue { KeychainStore.save(newValue) } else { KeychainStore.delete() }
-            UserDefaults.standard.removeObject(forKey: "lembre.token")
-        }
+        get { UserDefaults.standard.string(forKey: "lembre.token") }
+        set { if let newValue { UserDefaults.standard.set(newValue, forKey: "lembre.token") } else { UserDefaults.standard.removeObject(forKey: "lembre.token") } }
     }
     private var pushTask: Task<Void, Never>?
 
-    private var docsURL: URL {
+    private var fileURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("lembre-reminders.json")
     }
-    private var fileURL: URL { docsURL.appendingPathComponent("lembre-reminders.json") }
-    // 3.4: guest tem arquivo PROPRIO, separado da conta. Sobrevive a
-    // fechar o app; login/logout nao tocam nele, conta nao vaza pra ele.
-    private var guestURL: URL { docsURL.appendingPathComponent("lembre-guest.json") }
-    private var guestProfileURL: URL { docsURL.appendingPathComponent("lembre-guest-profile.json") }
+    private var backupURL: URL {
+        fileURL.appendingPathExtension("bak")
+    }
 
     init() {
-        try? FileManager.default.removeItem(at: fileURL) // legado <=3.3
-        reminders = []
-        if guest && !loggedIn { loadGuest() }
-    }
-
-    private func loadGuest() {
-        if let data = try? Data(contentsOf: guestURL),
-           let list = try? JSONDecoder.lembre.decode([Reminder].self, from: data) {
-            reminders = list.filter { !$0.deleted }
-            sort()
-        } else {
-            reminders = []
+        // Principal; se corromper, cai pro backup da ultima escrita boa.
+        for url in [fileURL, backupURL] {
+            if let data = try? Data(contentsOf: url),
+               let decoded = try? JSONDecoder.lembre.decode([Reminder].self, from: data) {
+                reminders = decoded
+                break
+            }
         }
-    }
-    private func saveGuest() {
-        let visible = reminders.filter { !$0.deleted }
-        if let data = try? JSONEncoder.lembre.encode(visible) {
-            try? data.write(to: guestURL, options: [.atomic])
-        }
+        sort()
     }
 
     var loggedIn: Bool { username != nil && token != nil }
-    var visible: [Reminder] { reminders.filter { !$0.deleted } }
-    // Atrasado continua sendo o "proximo" (destaque), nao some depois de 1h.
-    var next: Reminder? { visible.first { !$0.done } }
-    var doneCount: Int { visible.filter { $0.done }.count }
-    var pendingCount: Int { visible.filter { !$0.done }.count }
+    var next: Reminder? { reminders.first { !$0.done && $0.date > Date().addingTimeInterval(-3600) } }
+    var doneCount: Int { reminders.filter { $0.done }.count }
+    var pendingCount: Int { reminders.filter { !$0.done }.count }
 
     private func sort() { reminders.sort { $0.date < $1.date } }
 
@@ -578,7 +450,15 @@ final class Store: ObservableObject {
 
     private func persist(push: Bool = true) {
         sort()
-        if guest && !loggedIn { saveGuest() }
+        if let data = try? JSONEncoder.lembre.encode(reminders) {
+            // Backup da versao anterior boa antes de sobrescrever.
+            if let old = try? Data(contentsOf: fileURL),
+               (try? JSONDecoder.lembre.decode([Reminder].self, from: old)) != nil {
+                try? old.write(to: backupURL, options: .atomic)
+            }
+            try? data.write(to: fileURL,
+                            options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
         scheduleNotifications()
         updateBadge()
         if push && loggedIn { schedulePush() }
@@ -593,22 +473,6 @@ final class Store: ObservableObject {
 
     func toggle(_ r: Reminder) {
         guard let i = reminders.firstIndex(where: { $0.id == r.id }) else { return }
-        if !reminders[i].done && reminders[i].isRecurring {
-            // Recorrente feito = avanca pra proxima ocorrencia, nao encerra.
-            let title = reminders[i].title
-            if let nextDate = reminders[i].nextOccurrence(after: Date()) {
-                reminders[i].date = nextDate
-            }
-            reminders[i].updatedAt = Date()
-            persist()
-            celebrate += 1
-            prefs?.buzz(success: true)
-            let c = Calendar.current.dateComponents([.day, .month, .hour, .minute], from: reminders[i].date)
-            showToast("[ ✓ ] \(prefs?.t("taskDone") ?? "feito"): \(title) · \(prefs?.t("nextTime") ?? "proxima") \(c.day ?? 1)/\(c.month ?? 1) \(String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0))")
-            if prefs?.notifyDone != false { notifyDoneNow(title: title) }
-            updateLive()
-            return
-        }
         reminders[i].done.toggle(); reminders[i].updatedAt = Date()
         let nowDone = reminders[i].done
         let title = reminders[i].title
@@ -634,26 +498,12 @@ final class Store: ObservableObject {
         updateLive()
     }
 
-    /// Snooze inteligente: ate uma data (depois do almoco, amanha 9h...).
-    func snooze(_ r: Reminder, to date: Date, label: String) {
-        guard let i = reminders.firstIndex(where: { $0.id == r.id }) else { return }
-        reminders[i].date = date
-        reminders[i].done = false; reminders[i].updatedAt = Date(); persist()
-        prefs?.buzz()
-        showToast("[ z ] \(label): \(reminders[i].title)")
-        updateLive()
-    }
-
     func delete(_ r: Reminder) {
-        // Tombstone (3.4): marca deleted em vez de sumir, pra exclusao
-        // sincronizar e nao ressuscitar de outro aparelho. Guest apaga de vez.
-        if loggedIn {
-            guard let i = reminders.firstIndex(where: { $0.id == r.id }) else { return }
-            reminders[i].deleted = true; reminders[i].updatedAt = Date()
-        } else {
-            reminders.removeAll { $0.id == r.id }
-        }
-        persist()
+        // Tombstone local: exclusao offline nao ressuscita no pull-merge.
+        var dead = Set(UserDefaults.standard.stringArray(forKey: "lembre.deletedIDs") ?? [])
+        dead.insert(r.id)
+        UserDefaults.standard.set(Array(dead.suffix(500)), forKey: "lembre.deletedIDs")
+        reminders.removeAll { $0.id == r.id }; persist()
         prefs?.buzz()
         showToast("[ x ] \(prefs?.t("deleted") ?? "apagado"): \(r.title)")
         updateLive()
@@ -663,7 +513,7 @@ final class Store: ObservableObject {
 
     private struct AuthResponse: Decodable { var ok: Bool?; var token: String?; var username: String?; var email: String?; var error: String?; var code: String? }
     private struct DataResponse: Decodable { var reminders: [Reminder]?; var updatedAt: Double?; var error: String? }
-    private struct DataPayload: Encodable { var merge: Bool; var reminders: [Reminder] }
+    private struct DataPayload: Encodable { var reminders: [Reminder] }
 
     private func request(_ path: String, method: String, body: Data? = nil, auth: Bool = false) async throws -> Data {
         var req = URLRequest(url: URL(string: apiBase + path)!)
@@ -682,8 +532,8 @@ final class Store: ObservableObject {
         UserDefaults.standard.set(false, forKey: "lembre.guest")
         status = "Sync \u{2713}"
         prefs?.buzz(success: true)
+        await pull(mergeLocal: true)
         await pullProfile()
-        await pull(mergeLocal: false)
         schedulePush()
     }
 
@@ -751,146 +601,57 @@ final class Store: ObservableObject {
             let data = try await request("/account", method: "DELETE", body: body, auth: true)
             let resp = try JSONDecoder().decode(AuthResponse.self, from: data)
             guard resp.ok == true else { status = resp.error ?? "nao deu"; return false }
-            wipeLocalAccount()
+            token = nil; username = nil; guest = false
+            UserDefaults.standard.removeObject(forKey: "lembre.username")
+            UserDefaults.standard.removeObject(forKey: "lembre.deletedIDs")
+            reminders = []; persist(push: false)
+            endLive()
+            prefs?.resetAccount()
+            status = ""
             return true
         } catch { status = "sem conexao, tenta de novo"; return false }
     }
 
     // Perfil sincronizado (nome/bio/avatar/cor/foto pequena)
-    private struct SettingsPayload: Codable {
-        var notifyDue: Bool?; var haptics: Bool?; var animations: Bool?
-        var showSeconds: Bool?; var hour24: Bool?; var snoozeMin: Int?
-        var notifyDone: Bool?; var soundOn: Bool?; var badgeOn: Bool?
-        var showDone: Bool?; var dust: Int?; var liveAuto: Bool?
-    }
     private struct ProfilePayload: Codable {
         var displayName: String?; var bio: String?; var avatar: String?
-        var accentIdx: Int?; var photo: String?; var settings: SettingsPayload?
-    }
-    private var profileTask: Task<Void, Never>?
-    func scheduleProfilePush() {
-        guard loggedIn else { return }
-        profileTask?.cancel()
-        profileTask = Task {
-            try? await Task.sleep(nanoseconds: 900_000_000)
-            guard !Task.isCancelled else { return }
-            pushProfile()
-        }
+        var accentIdx: Int?; var photo: String?
     }
     func pushProfile() {
         guard loggedIn, let prefs else { return }
         Task {
             let payload = ProfilePayload(displayName: prefs.displayName, bio: prefs.bio,
                                          avatar: prefs.avatar, accentIdx: prefs.accentIdx,
-                                         photo: prefs.photoData?.base64EncodedString(),
-                                         settings: SettingsPayload(
-                                            notifyDue: prefs.notifyDue, haptics: prefs.haptics,
-                                            animations: prefs.animations, showSeconds: prefs.showSeconds,
-                                            hour24: prefs.hour24, snoozeMin: prefs.snoozeMin,
-                                            notifyDone: prefs.notifyDone, soundOn: prefs.soundOn,
-                                            badgeOn: prefs.badgeOn, showDone: prefs.showDone,
-                                            dust: prefs.dust, liveAuto: prefs.liveAuto))
+                                         photo: prefs.photoData?.base64EncodedString())
             if let body = try? JSONEncoder().encode(payload) {
                 _ = try? await request("/profile", method: "PUT", body: body, auth: true)
             }
         }
     }
     func pullProfile() async {
-        guard loggedIn, prefs != nil else { return }
+        guard loggedIn, let prefs else { return }
         guard let data = try? await request("/profile", method: "GET", auth: true),
               let prof = try? JSONDecoder().decode(ProfilePayload.self, from: data) else { return }
-        applyProfile(prof) // servidor e a verdade (inclusive vazio/sem foto)
-        reschedule()
+        if let v = prof.displayName, !v.isEmpty { prefs.displayName = v }
+        if let v = prof.bio, !v.isEmpty { prefs.bio = v }
+        if let v = prof.avatar, !v.isEmpty { prefs.avatar = v }
+        if let v = prof.accentIdx { prefs.accentIdx = v }
+        if let v = prof.photo, let d = Data(base64Encoded: v) { prefs.photoData = d }
     }
 
     func continueAsGuest() {
-        // Guest persistente e separado: carrega arquivo proprio (3.4).
-        prefs?.resetAccount()
-        loadGuest()
-        loadGuestProfile()
         guest = true
         UserDefaults.standard.set(true, forKey: "lembre.guest")
         status = ""
-        persist(push: false)
     }
 
-    /// Mudanca de perfil/configs: conta -> servidor; guest -> arquivo local.
-    func accountPrefsChanged() {
-        if loggedIn { scheduleProfilePush() }
-        else if guest { saveGuestProfile() }
-    }
-    private func saveGuestProfile() {
-        guard let prefs else { return }
-        let payload = ProfilePayload(displayName: prefs.displayName, bio: prefs.bio,
-                                     avatar: prefs.avatar, accentIdx: prefs.accentIdx,
-                                     photo: prefs.photoData?.base64EncodedString(),
-                                     settings: SettingsPayload(
-                                        notifyDue: prefs.notifyDue, haptics: prefs.haptics,
-                                        animations: prefs.animations, showSeconds: prefs.showSeconds,
-                                        hour24: prefs.hour24, snoozeMin: prefs.snoozeMin,
-                                        notifyDone: prefs.notifyDone, soundOn: prefs.soundOn,
-                                        badgeOn: prefs.badgeOn, showDone: prefs.showDone,
-                                        dust: prefs.dust, liveAuto: prefs.liveAuto))
-        if let data = try? JSONEncoder().encode(payload) {
-            try? data.write(to: guestProfileURL, options: [.atomic])
-        }
-    }
-    private func loadGuestProfile() {
-        guard let prefs,
-              let data = try? Data(contentsOf: guestProfileURL),
-              let prof = try? JSONDecoder().decode(ProfilePayload.self, from: data) else { return }
-        applyProfile(prof)
-    }
-    private func applyProfile(_ prof: ProfilePayload) {
-        guard let prefs else { return }
-        prefs.applyingRemote = true
-        prefs.displayName = prof.displayName ?? ""
-        prefs.bio = prof.bio ?? ""
-        prefs.avatar = (prof.avatar?.isEmpty == false) ? prof.avatar! : "person.crop.circle"
-        prefs.accentIdx = prof.accentIdx ?? 0
-        prefs.photoData = prof.photo.flatMap { Data(base64Encoded: $0) }
-        if let st = prof.settings {
-            if let v = st.notifyDue { prefs.notifyDue = v }
-            if let v = st.haptics { prefs.haptics = v }
-            if let v = st.animations { prefs.animations = v }
-            if let v = st.showSeconds { prefs.showSeconds = v }
-            if let v = st.hour24 { prefs.hour24 = v }
-            if let v = st.snoozeMin { prefs.snoozeMin = v }
-            if let v = st.notifyDone { prefs.notifyDone = v }
-            if let v = st.soundOn { prefs.soundOn = v }
-            if let v = st.badgeOn { prefs.badgeOn = v }
-            if let v = st.showDone { prefs.showDone = v }
-            if let v = st.dust { prefs.dust = v }
-            if let v = st.liveAuto { prefs.liveAuto = v }
-        }
-        prefs.applyingRemote = false
-    }
-
-    /// Limpa TODO rastro local da conta: perfil, configs, lembretes,
-    /// notificacoes, badge, Live Activity. Guest comeca do zero.
-    func wipeLocalAccount() {
+    func logout() {
+        Task { _ = try? await request("/logout", method: "POST", auth: true) }
+        endLive()
         token = nil; username = nil; guest = false
         UserDefaults.standard.removeObject(forKey: "lembre.username")
         UserDefaults.standard.set(false, forKey: "lembre.guest")
-        try? FileManager.default.removeItem(at: fileURL)
-        // arquivo guest NAO e tocado: e separado da conta (3.4)
-        reminders = []
-        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
-        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
-        endLive(doneTitle: nil)
-        prefs?.resetAccount()
-        updateBadge()
-        status = ""; toast = nil
-    }
-    func logout() {
-        let t = token
-        Task {
-            var req = URLRequest(url: URL(string: apiBase + "/logout")!)
-            req.httpMethod = "POST"
-            if let t { req.setValue("Bearer \(t)", forHTTPHeaderField: "authorization") }
-            _ = try? await URLSession.shared.data(for: req)
-        }
-        wipeLocalAccount()
+        status = ""
     }
 
     func pull(mergeLocal: Bool = false) async {
@@ -899,8 +660,16 @@ final class Store: ObservableObject {
             let data = try await request("/data", method: "GET", auth: true)
             let resp = try JSONDecoder.lembre.decode(DataResponse.self, from: data)
             if let remote = resp.reminders {
+                let dead = Set(UserDefaults.standard.stringArray(forKey: "lembre.deletedIDs") ?? [])
+                let remote = remote.filter { !dead.contains($0.id) }
                 if mergeLocal {
-                    reminders = Store.mergeByID(local: reminders, remote: remote)
+                    var merged = remote
+                    for local in reminders {
+                        if let i = merged.firstIndex(where: { $0.id == local.id }) {
+                            if local.updatedAt > merged[i].updatedAt { merged[i] = local }
+                        } else { merged.append(local) }
+                    }
+                    reminders = merged
                 } else {
                     reminders = remote
                 }
@@ -923,51 +692,21 @@ final class Store: ObservableObject {
         }
     }
 
-    /// Merge por ID: vence updatedAt mais nova; tombstone recente vence
-    /// copia antiga (exclusao nao ressuscita). Tombstone >90d e podado.
-    static func mergeByID(local: [Reminder], remote: [Reminder]) -> [Reminder] {
-        var byID: [String: Reminder] = [:]
-        for r in remote { byID[r.id] = r }
-        for r in local {
-            if let cur = byID[r.id] {
-                if r.updatedAt >= cur.updatedAt { byID[r.id] = r }
-            } else { byID[r.id] = r }
-        }
-        let cutoff = Date().addingTimeInterval(-90 * 24 * 3600)
-        return byID.values
-            .filter { !($0.deleted && $0.updatedAt < cutoff) }
-            .sorted { $0.date < $1.date }
-    }
-
     func pushNow() async {
         guard loggedIn else { return }
-        // Retry com backoff (1s/2s/4s): rede falhando nao perde a mudanca;
-        // ela continua na lista local e o proximo persist tenta de novo.
-        for attempt in 0..<3 {
-            do {
-                let body = try JSONEncoder.lembre.encode(
-                    DataPayload(merge: true, reminders: reminders))
-                let data = try await request("/data", method: "PUT", body: body, auth: true)
-                if let resp = try? JSONDecoder.lembre.decode(DataResponse.self, from: data),
-                   let merged = resp.reminders {
-                    reminders = Store.mergeByID(local: reminders, remote: merged)
-                    persist(push: false)
-                }
-                status = "Sync \u{2713}"
-                return
-            } catch {
-                if attempt < 2 {
-                    try? await Task.sleep(nanoseconds: UInt64(1 << attempt) * 1_000_000_000)
-                }
-            }
+        do {
+            let body = try JSONEncoder.lembre.encode(DataPayload(reminders: reminders))
+            _ = try await request("/data", method: "PUT", body: body, auth: true)
+            UserDefaults.standard.removeObject(forKey: "lembre.deletedIDs")
+            status = "Sync \u{2713}"
+        } catch {
+            status = "Sync \u{2717}"
         }
-        status = "Sync \u{2717}"
     }
 
     func syncNow() async {
         guard loggedIn else { status = "Sync: entra numa conta"; return }
         busy = true; defer { busy = false }
-        await pullProfile()
         await pull(mergeLocal: true)
         await pushNow()
     }
@@ -995,12 +734,41 @@ final class Store: ObservableObject {
 
     func reschedule() { persist(push: false) }
 
+    private var notifGeneration = 0
+
     private func scheduleNotifications() {
         let center = UNUserNotificationCenter.current()
-        // Sincrono de proposito: remover async poderia apagar as novas.
-        center.removeAllPendingNotificationRequests()
-        guard prefs?.notifyDue != false else { updateBadge(); return }
-        for r in reminders where !r.deleted && !r.done && r.date > Date().addingTimeInterval(-120) {
+        notifGeneration += 1
+        let generation = notifGeneration
+        // P0: nada de removeAll. Diff com IDs estaveis "lembre-<id>":
+        // so remove pendentes que nao sao mais desejadas (ou legado sem
+        // prefixo); add com mesmo ID substitui a antiga. Se algo falhar
+        // no meio, as outras notificacoes continuam existindo.
+        let desired: [Reminder] = (prefs?.notifyDue == false) ? [] :
+            reminders.filter { !$0.done && $0.date > Date().addingTimeInterval(-120) }
+                .sorted { $0.date < $1.date }
+                .prefix(60).map { $0 }  // teto iOS: 64 pendentes
+        let desiredIDs = Set(desired.map { "lembre-\($0.id)" })
+        let knownIDs = Set(reminders.map { $0.id })
+        center.getPendingNotificationRequests { [weak self] pending in
+            Task { @MainActor in
+                guard let self, generation == self.notifGeneration else { return }
+                let stale = pending.map { $0.identifier }.filter { id in
+                    (id.hasPrefix("lembre-") && !desiredIDs.contains(id))
+                        || knownIDs.contains(id)  // legado 3.2 sem prefixo
+                }
+                if !stale.isEmpty {
+                    center.removePendingNotificationRequests(withIdentifiers: stale)
+                }
+                self.addNotifications(desired)
+            }
+        }
+        if prefs?.notifyDue == false { updateBadge() }
+    }
+
+    private func addNotifications(_ desired: [Reminder]) {
+        let center = UNUserNotificationCenter.current()
+        for r in desired {
             let content = UNMutableNotificationContent()
             content.title = "[ Lembre ]"
             content.body = r.title
@@ -1018,7 +786,7 @@ final class Store: ObservableObject {
                     [.year, .month, .day, .hour, .minute, .second], from: r.date)
                 trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
             }
-            center.add(UNNotificationRequest(identifier: r.id, content: content, trigger: trigger))
+            center.add(UNNotificationRequest(identifier: "lembre-\(r.id)", content: content, trigger: trigger))
         }
     }
 
@@ -1128,7 +896,7 @@ struct BurstView: View {
                 let dist: CGFloat = 70 + CGFloat((i * 37) % 60)
                 Text(chars[i % chars.count])
                     .font(.scaled(16, weight: .bold, design: .monospaced))
-                    .foregroundStyle(i % 3 == 0 ? .white : accent)
+                    .foregroundStyle(i % 3 == 0 ? D.paper : accent)
                     .offset(x: go ? cos(angle) * dist : 0,
                             y: go ? sin(angle) * dist - 40 : 0)
                     .opacity(go ? 0 : 1)
@@ -1147,16 +915,14 @@ struct ContentView: View {
     @StateObject private var prefs = Prefs()
     @State private var tab = 0
     @State private var burstID = 0
-    @State private var spin = false
-    @Namespace private var tabNS
 
     var body: some View {
         ZStack {
-            lembreBG.ignoresSafeArea()
+            D.bg.ignoresSafeArea()
             if prefs.dust > 0 {
                 Text(Dust.text)
                     .font(.scaled(10, design: .monospaced))
-                    .foregroundStyle(.white.opacity(prefs.dust == 1 ? 0.05 : 0.11))
+                    .foregroundStyle(D.paper.opacity(prefs.dust == 1 ? 0.05 : 0.11))
                     .lineSpacing(2).fixedSize().allowsHitTesting(false)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipped()
@@ -1182,18 +948,6 @@ struct ContentView: View {
                         }
                     }
                     .frame(maxHeight: .infinity)
-                    // Nada cortado seco: conteudo desvanece + blur gradual
-                    // ao passar sob header/homebar (prints do Pan, 3.3).
-                    .mask(
-                        LinearGradient(stops: [
-                            .init(color: .clear, location: 0),
-                            .init(color: .black, location: 0.055),
-                            .init(color: .black, location: 0.945),
-                            .init(color: .clear, location: 1),
-                        ], startPoint: .top, endPoint: .bottom)
-                    )
-                    .overlay(alignment: .top) { edgeBlur(top: true) }
-                    .overlay(alignment: .bottom) { edgeBlur(top: false) }
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
                     homeBar
                 }
@@ -1218,12 +972,12 @@ struct ContentView: View {
                             .foregroundStyle(prefs.accent)
                         Text(toast)
                             .font(.scaled(13, weight: .medium, design: .monospaced))
-                            .foregroundStyle(lembreText).lineLimit(2)
+                            .foregroundStyle(D.paper).lineLimit(2)
                             .minimumScaleFactor(0.75)
                     }
                     .padding(.horizontal, 18).padding(.vertical, 10)
                     .frame(maxWidth: 520)
-                    .trueGlass(.capsule, tint: prefs.accent.opacity(0.3), interactive: false)
+                    .liquidGlass(.capsule, tint: prefs.accent.opacity(0.3), interactive: false)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 92)
                 }
@@ -1237,8 +991,6 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .onAppear {
             store.prefs = prefs
-            prefs.onAccountChange = { [weak store] in store?.accountPrefsChanged() }
-            spin = true
             store.setupNotifications()
         }
         .onChange(of: store.celebrate) { _, new in
@@ -1254,20 +1006,8 @@ struct ContentView: View {
         }
         .task {
             store.prefs = prefs
-            if store.loggedIn { await store.pullProfile(); await store.pull(mergeLocal: false) }
-            else if store.guest { store.continueAsGuest() }
+            if store.loggedIn { await store.pull(mergeLocal: true) }
         }
-    }
-
-    /// Faixa de blur que nasce e morre em gradiente (sem linha dura).
-    private func edgeBlur(top: Bool) -> some View {
-        Rectangle()
-            .fill(.ultraThinMaterial)
-            .frame(height: 44)
-            .mask(LinearGradient(
-                colors: top ? [.black, .clear] : [.clear, .black],
-                startPoint: .top, endPoint: .bottom))
-            .allowsHitTesting(false)
     }
 
     private var header: some View {
@@ -1275,7 +1015,7 @@ struct ContentView: View {
             Button { withAnimation(prefs.anim) { tab = 0 }; prefs.buzz() } label: {
                 Text("[LBR]")
                     .font(.scaled(20, weight: .medium, design: .monospaced))
-                    .foregroundStyle(lembreText)
+                    .foregroundStyle(D.paper)
                     .padding(.horizontal, 16).frame(minHeight: 44)
                     .liquidGlass(.capsule)
             }.buttonStyle(PressStyle(enabled: prefs.animations))
@@ -1283,23 +1023,13 @@ struct ContentView: View {
             if !store.status.isEmpty {
                 Text(store.status)
                     .font(.scaled(11, design: .monospaced))
-                    .foregroundStyle(lembreMuted)
+                    .foregroundStyle(D.paper.opacity(0.5))
                     .lineLimit(1).truncationMode(.tail)
                     .layoutPriority(-1)
             }
             Button { withAnimation(prefs.anim) { tab = 1 }; prefs.buzz() } label: {
                 ZStack(alignment: .bottomTrailing) {
                     AvatarView(prefs: prefs, size: 48)
-                        .overlay(
-                            Circle()
-                                .strokeBorder(style: StrokeStyle(lineWidth: 1.4, dash: [3, 5]))
-                                .foregroundStyle(prefs.accent.opacity(store.loggedIn ? 0.85 : 0.25))
-                                .frame(width: 56, height: 56)
-                                .rotationEffect(.degrees(spin && prefs.animations ? 360 : 0))
-                                .animation(prefs.animations
-                                           ? .linear(duration: 14).repeatForever(autoreverses: false)
-                                           : nil, value: spin)
-                        )
                     Circle().fill(store.loggedIn ? prefs.accent : .red)
                         .frame(width: 10, height: 10)
                         .overlay(Circle().strokeBorder(.black, lineWidth: 1.5))
@@ -1312,24 +1042,18 @@ struct ContentView: View {
     private var homeBar: some View {
         HStack(spacing: 4) {
             ForEach(Array(["[HOME]", "[STNGS]", "[MAKE]"].enumerated()), id: \.offset) { i, label in
-                Button { withAnimation(prefs.animations ? .snappy(duration: 0.28) : nil) { tab = i }; prefs.buzz() } label: {
+                Button { withAnimation(prefs.anim) { tab = i }; prefs.buzz() } label: {
                     Text(label)
                         .font(.scaled(14, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(tab == i ? .white : .white.opacity(0.45))
+                        .foregroundStyle(tab == i ? D.paper : D.paper.opacity(0.45))
                         .lineLimit(1).minimumScaleFactor(0.6)
                         .frame(maxWidth: .infinity).frame(minHeight: 48)
-                        .background {
-                            if tab == i {
-                                Capsule().fill(prefs.accent.opacity(0.38))
-                                    .matchedGeometryEffect(id: "tabPill", in: tabNS)
-                            }
-                        }
-                        .trueGlass(.capsule)
+                        .liquidGlass(.capsule, tint: tab == i ? prefs.accent.opacity(0.4) : nil)
                 }.buttonStyle(PressStyle(enabled: prefs.animations))
             }
         }
         .padding(6)
-        .trueGlass(.capsule, interactive: false)
+        .liquidGlass(.capsule, interactive: false)
     }
 }
 
@@ -1370,37 +1094,29 @@ struct LoginView: View {
                 Spacer(minLength: 24)
                 Text("[ Lembre ]")
                     .font(.scaled(34, weight: .medium, design: .monospaced))
-                    .foregroundStyle(lembreText)
+                    .foregroundStyle(D.paper)
                     .lineLimit(1).minimumScaleFactor(0.6)
-                    .offset(y: appeared ? 0 : 14).opacity(appeared ? 1 : 0)
-                Text("INSTRUMENT ACCESS")
-                    .font(.scaled(11, weight: .semibold, design: .monospaced))
-                    .tracking(2.4).foregroundStyle(lembreMuted)
                     .offset(y: appeared ? 0 : 14).opacity(appeared ? 1 : 0)
                 Text(prefs.t("tagline"))
                     .font(.scaled(13, design: .monospaced))
-                    .foregroundStyle(lembreMuted)
+                    .foregroundStyle(D.muted)
                     .multilineTextAlignment(.center)
                     .offset(y: appeared ? 0 : 14).opacity(appeared ? 1 : 0)
 
                 VStack(spacing: 12) {
-                    TextField("", text: $email,
-                              prompt: Text(register ? prefs.t("user") : prefs.t("emailOrUser"))
-                                .foregroundColor(lembreMuted))
+                    TextField(register ? prefs.t("user") : prefs.t("emailOrUser"), text: $email)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.emailAddress)
                         .textContentType(.emailAddress)
                         .font(.scaled(16, design: .monospaced))
-                        .foregroundStyle(lembreText)
+                        .foregroundStyle(D.paper)
                         .padding(.horizontal, 18).frame(minHeight: 54)
                         .liquidGlass(.rounded(19), interactive: false)
-                    SecureField("", text: $password,
-                                prompt: Text(prefs.t("pass"))
-                                    .foregroundColor(lembreMuted))
+                    SecureField(prefs.t("pass"), text: $password)
                         .textContentType(register ? .newPassword : .password)
                         .font(.scaled(16, design: .monospaced))
-                        .foregroundStyle(lembreText)
+                        .foregroundStyle(D.paper)
                         .padding(.horizontal, 18).frame(minHeight: 54)
                         .liquidGlass(.rounded(19), interactive: false)
                     if register && store.awaitingCode {
@@ -1408,7 +1124,7 @@ struct LoginView: View {
                             .keyboardType(.numberPad)
                             .textContentType(.oneTimeCode)
                             .font(.scaled(20, weight: .bold, design: .monospaced))
-                            .foregroundStyle(lembreText)
+                            .foregroundStyle(D.paper)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 18).frame(minHeight: 54)
                             .liquidGlass(.rounded(19), tint: prefs.accent.opacity(0.25), interactive: false)
@@ -1445,7 +1161,7 @@ struct LoginView: View {
                     } label: {
                         Text(prefs.t("resend"))
                             .font(.scaled(13, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.7))
+                            .foregroundStyle(D.paper.opacity(0.7))
                             .padding(.horizontal, 16).frame(minHeight: 40)
                             .liquidGlass(.capsule)
                     }.buttonStyle(PressStyle(enabled: prefs.animations))
@@ -1456,11 +1172,11 @@ struct LoginView: View {
                     prefs.buzz()
                 } label: {
                     Text(register ? prefs.t("haveAccount") : prefs.t("firstTime"))
-                        .font(.scaled(13, weight: register ? .regular : .bold, design: .monospaced))
-                        .foregroundStyle(register ? .white.opacity(0.7) : .black)
+                        .font(.scaled(13, design: .monospaced))
+                        .foregroundStyle(D.paper.opacity(0.7))
                         .lineLimit(1).minimumScaleFactor(0.7)
-                        .padding(.horizontal, 16).frame(minHeight: 42)
-                        .liquidGlass(.capsule, tint: register ? nil : prefs.accent.opacity(0.9))
+                        .padding(.horizontal, 16).frame(minHeight: 40)
+                        .liquidGlass(.capsule)
                 }.buttonStyle(PressStyle(enabled: prefs.animations))
 
                 if !store.status.isEmpty {
@@ -1475,7 +1191,7 @@ struct LoginView: View {
                 Button { store.continueAsGuest() } label: {
                     Text(prefs.t("guest"))
                         .font(.scaled(12, design: .monospaced))
-                        .foregroundStyle(lembreMuted)
+                        .foregroundStyle(D.paper.opacity(0.45))
                         .lineLimit(1).minimumScaleFactor(0.7)
                         .padding(.horizontal, 14).frame(minHeight: 36)
                         .liquidGlass(.capsule)
@@ -1486,13 +1202,13 @@ struct LoginView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 16)
         }
-        .animation(prefs.animations ? .snappy(duration: 0.30) : nil, value: appeared)
+        .animation(prefs.animations ? .snappy(duration: 0.55) : nil, value: appeared)
         .animation(prefs.anim, value: store.awaitingCode)
         .onAppear { appeared = true }
     }
 
     private var langRow: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 6) {
             langChip(label: "SYS", selected: prefs.followSystemLang) {
                 prefs.followSystemLang = true
             }
@@ -1510,131 +1226,12 @@ struct LoginView: View {
             prefs.buzz()
         } label: {
             Text(label)
-                .font(.scaled(11, weight: .bold, design: .monospaced))
-                .foregroundStyle(selected ? .black : .white.opacity(0.65))
+                .font(.scaled(12, weight: .bold, design: .monospaced))
+                .foregroundStyle(selected ? .black : D.paper.opacity(0.6))
                 .lineLimit(1).minimumScaleFactor(0.6)
-                .frame(maxWidth: .infinity).frame(minHeight: 28)
+                .frame(maxWidth: .infinity).frame(minHeight: 34)
                 .liquidGlass(.capsule, tint: selected ? prefs.accent.opacity(0.9) : nil)
         }.buttonStyle(PressStyle(enabled: prefs.animations))
-    }
-}
-
-/// Assinatura do [ Lembre ]: a orbita do dia. Um ponto [ * ] gira o
-/// relogio de 24h; o arco aceso e o caminho ate o proximo lembrete.
-/// Atualiza 1x/min, so transform — leve.
-struct OrbitDayView: View {
-    @ObservedObject var store: Store
-    @ObservedObject var prefs: Prefs
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { ctx in
-            let cal = Calendar.current
-            let mins = Double(cal.component(.hour, from: ctx.date) * 60
-                              + cal.component(.minute, from: ctx.date))
-            let dayFrac = mins / 1440
-            let next = store.next
-            let delta = next.map { $0.date.timeIntervalSince(ctx.date) }
-            let overdue = (delta ?? 1) <= 0
-            HStack(spacing: 16) {
-                ZStack {
-                    Circle().stroke(.white.opacity(0.10), lineWidth: 5)
-                    // arco ate o proximo; atravessa meia-noite em 2 trechos (3.4)
-                    if let next, let delta {
-                        if overdue {
-                            // atrasado: arco do horario dele ate agora, vermelho
-                            let from = frac(of: next.date, cal: cal)
-                            arc(from: from, to: dayFrac, color: .red.opacity(0.85))
-                        } else if delta >= 86400 {
-                            Circle().stroke(prefs.accent.opacity(0.35), lineWidth: 5)
-                        } else {
-                            let endFrac = dayFrac + delta / 86400
-                            if endFrac <= 1 {
-                                arc(from: dayFrac, to: endFrac, color: prefs.accent)
-                            } else {
-                                arc(from: dayFrac, to: 1, color: prefs.accent)
-                                arc(from: 0, to: endFrac - 1, color: prefs.accent)
-                            }
-                        }
-                    }
-                    // pontos dos lembretes de hoje no anel
-                    ForEach(store.visible.filter { !$0.done && cal.isDateInToday($0.date) }) { r in
-                        Circle().fill(r.date <= ctx.date ? .red.opacity(0.9) : .white.opacity(0.85))
-                            .frame(width: 5, height: 5)
-                            .offset(y: -31)
-                            .rotationEffect(.degrees(frac(of: r.date, cal: cal) * 360))
-                    }
-                    ForEach(Array([("00", 0.0), ("06", 90.0), ("12", 180.0), ("18", 270.0)].enumerated()), id: \.offset) { _, pair in
-                        Text(pair.0)
-                            .font(.scaled(7, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(lembreMuted)
-                            .offset(y: -40)
-                            .rotationEffect(.degrees(pair.1))
-                    }
-                    Text("[ * ]")
-                        .font(.scaled(13, weight: .bold, design: .monospaced))
-                        .foregroundStyle(overdue ? .red : prefs.accent)
-                    Circle().fill(.white)
-                        .frame(width: 7, height: 7)
-                        .shadow(color: prefs.accent, radius: 5)
-                        .offset(y: -31)
-                        .rotationEffect(.degrees(dayFrac * 360))
-                }
-                .frame(width: 88, height: 88)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(nextLabel(ctx.date))
-                        .font(.scaled(14, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(overdue ? .red.opacity(0.95) : .white).lineLimit(2)
-                    Text("\(Int(dayFrac * 100))% do dia · [ * ]")
-                        .font(.scaled(11, design: .monospaced))
-                        .foregroundStyle(lembreMuted)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 18).padding(.vertical, 12)
-            .liquidGlass(.rounded(24), interactive: false)
-            .animation(prefs.anim, value: store.next?.id)
-        }
-    }
-    private func frac(of date: Date, cal: Calendar) -> Double {
-        Double(cal.component(.hour, from: date) * 60 + cal.component(.minute, from: date)) / 1440
-    }
-    @ViewBuilder
-    private func arc(from: Double, to: Double, color: Color) -> some View {
-        if to > from {
-            Circle()
-                .trim(from: CGFloat(from), to: CGFloat(min(to, 1)))
-                .stroke(color, style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .shadow(color: color.opacity(0.55), radius: 6)
-        } else {
-            // arco que cruza o topo (meia-noite / atrasado de ontem)
-            Circle()
-                .trim(from: CGFloat(from), to: 1)
-                .stroke(color, style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .shadow(color: color.opacity(0.55), radius: 6)
-            Circle()
-                .trim(from: 0, to: CGFloat(max(to, 0.001)))
-                .stroke(color, style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .shadow(color: color.opacity(0.55), radius: 6)
-        }
-    }
-    private func nextLabel(_ now: Date) -> String {
-        guard let n = store.next else { return prefs.t("allDone") }
-        let d = n.date.timeIntervalSince(now)
-        if d <= 0 {
-            let late = -d
-            let h = Int(late) / 3600, m = (Int(late) % 3600) / 60
-            let when = h >= 24 ? "\(h / 24)d" : (h > 0 ? "\(h)h\(String(format: "%02d", m))" : "\(max(m, 1))min")
-            return "\(prefs.t("overdue")) \(when): \(n.title)"
-        }
-        if d >= 86400 {
-            return "em \(Int(d / 86400))d: \(n.title)"
-        }
-        let h = Int(d) / 3600, m = (Int(d) % 3600) / 60
-        let when = h > 0 ? "\(h)h\(String(format: "%02d", m))" : "\(max(m, 1))min"
-        let tomorrow = Calendar.current.isDateInTomorrow(n.date) ? " · \(prefs.t("tomorrow"))" : ""
-        return "em \(when)\(tomorrow): \(n.title)"
     }
 }
 
@@ -1646,17 +1243,17 @@ struct HomeView: View {
     var goMake: () -> Void
 
     private var visibleRows: [Reminder] {
-        store.visible.filter {
+        store.reminders.filter {
             $0.id != store.next?.id && (prefs.showDone || !$0.done)
         }
     }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 14) {
                 greeting.padding(.top, 16)
                 digitalClock
-                OrbitDayView(store: store, prefs: prefs)
+                memorySignal
                 progressBar
                 if let next = store.next {
                     nextCard(next)
@@ -1664,26 +1261,8 @@ struct HomeView: View {
                         glassButton(prefs.t("doneBtn"), tint: prefs.accent.opacity(0.85), dark: true) {
                             withAnimation(prefs.anim) { store.toggle(next) }
                         }
-                        Menu {
-                            Button("5 min") { store.snooze(next, minutes: 5) }
-                            Button("15 min") { store.snooze(next, minutes: 15) }
-                            Button("1h") { store.snooze(next, minutes: 60) }
-                            Button(prefs.t("afterLunch")) {
-                                store.snooze(next, to: HomeView.afterLunch(),
-                                             label: prefs.t("afterLunch"))
-                            }
-                            Button(prefs.t("tomorrowMorning")) {
-                                store.snooze(next, to: HomeView.tomorrowMorning(),
-                                             label: prefs.t("tomorrowMorning"))
-                            }
-                        } label: {
-                            Text("[SNOOZE]")
-                                .font(.scaled(14, weight: .bold, design: .monospaced))
-                                .foregroundStyle(lembreText)
-                                .lineLimit(1).minimumScaleFactor(0.55)
-                                .padding(.horizontal, 6)
-                                .frame(maxWidth: .infinity).frame(minHeight: 50)
-                                .liquidGlass(.capsule)
+                        glassButton("[SNOOZE \(prefs.snoozeMin)]", tint: nil, dark: false) {
+                            withAnimation(prefs.anim) { store.snooze(next) }
                         }
                         glassButton(prefs.t("liveStart"), tint: nil, dark: false) {
                             store.startLive()
@@ -1696,7 +1275,7 @@ struct HomeView: View {
                     row(r)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                         .animation(prefs.animations
-                                   ? .snappy(duration: 0.26).delay(min(Double(idx) * 0.04, 0.3))
+                                   ? .snappy(duration: 0.4).delay(min(Double(idx) * 0.04, 0.3))
                                    : nil, value: visibleRows.count)
                 }
                 Color.clear.frame(height: 8)
@@ -1710,26 +1289,26 @@ struct HomeView: View {
         let hour = Calendar.current.component(.hour, from: Date())
         let key = hour < 5 ? "evening" : (hour < 12 ? "morning" : (hour < 18 ? "afternoon" : "evening"))
         let name = prefs.displayName.trimmingCharacters(in: .whitespaces)
-        return VStack(spacing: 2) {
+        return VStack(alignment: .leading, spacing: 2) {
             Text(name.isEmpty ? "\(prefs.t(key)) *" : "\(prefs.t(key)), \(name) *")
                 .font(.scaled(15, weight: .medium, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.85))
-                .multilineTextAlignment(.center).lineLimit(2)
+                .foregroundStyle(D.muted)
+                .multilineTextAlignment(.leading).lineLimit(2)
             if !prefs.bio.trimmingCharacters(in: .whitespaces).isEmpty {
                 Text(prefs.bio)
                     .font(.scaled(11, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                    .foregroundStyle(prefs.accent.opacity(0.9)).lineLimit(1)
             }
         }
     }
 
     private var progressBar: some View {
-        let total = max(store.visible.count, 1)
+        let total = max(store.reminders.count, 1)
         let frac = Double(store.doneCount) / Double(total)
         return VStack(spacing: 6) {
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.10))
+                    Capsule().fill(D.paper.opacity(0.10))
                     Capsule().fill(prefs.accent)
                         .frame(width: max(geo.size.width * frac, store.doneCount > 0 ? 14 : 0))
                 }
@@ -1738,9 +1317,9 @@ struct HomeView: View {
             .animation(prefs.anim, value: frac)
             Text(store.pendingCount == 0 && store.doneCount > 0
                  ? prefs.t("allDone")
-                 : "\(store.doneCount)/\(store.visible.count) \(prefs.t("taskDone")) · \(store.pendingCount) \(prefs.t("remaining"))")
+                 : "\(store.doneCount)/\(store.reminders.count) \(prefs.t("taskDone")) · \(store.pendingCount) \(prefs.t("remaining"))")
                 .font(.scaled(11, design: .monospaced))
-                .foregroundStyle(lembreMuted)
+                .foregroundStyle(D.paper.opacity(0.5))
         }
         .padding(.horizontal, 4)
     }
@@ -1750,11 +1329,11 @@ struct HomeView: View {
             let c = Calendar.current.dateComponents([.hour, .minute, .second, .weekday, .day, .month], from: context.date)
             let h24 = c.hour ?? 0
             let hShown = prefs.hour24 ? h24 : ((h24 + 11) % 12) + 1
-            VStack(spacing: 2) {
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text(String(format: "%02d:%02d", hShown, c.minute ?? 0))
-                        .font(.scaled(76, weight: .light, design: .rounded))
-                        .foregroundStyle(lembreText)
+                        .font(.scaled(68, weight: .light, design: .rounded))
+                        .foregroundStyle(D.paper)
                         .lineLimit(1).minimumScaleFactor(0.45)
                         .contentTransition(.numericText())
                     if prefs.showSeconds {
@@ -1766,14 +1345,41 @@ struct HomeView: View {
                     if !prefs.hour24 {
                         Text(h24 < 12 ? "AM" : "PM")
                             .font(.scaled(15, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.55))
+                            .foregroundStyle(D.paper.opacity(0.55))
                     }
                 }
                 .animation(prefs.animations ? .snappy(duration: 0.3) : nil, value: c.second)
                 Text(dayLabel(weekday: c.weekday ?? 1, day: c.day ?? 1, month: c.month ?? 1))
                     .font(.scaled(12, design: .monospaced))
                     .tracking(1.4)
-                    .foregroundStyle(lembreMuted)
+                    .foregroundStyle(D.muted)
+            }
+        }
+    }
+
+    // Memory Signal [ * ] — assinatura discreta 4.0: 5 ticks do dia,
+    // lime = parte do dia ja vivida; ponto = proximo lembrete existe.
+    private var memorySignal: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            let cal = Calendar.current
+            let mins = Double(cal.component(.hour, from: context.date) * 60
+                              + cal.component(.minute, from: context.date))
+            let lit = Int((mins / 1440.0 * 5).rounded())
+            HStack(spacing: 8) {
+                Text("[ * ] MEMORY SIGNAL")
+                    .font(.scaled(10, weight: .semibold, design: .monospaced))
+                    .tracking(1.6).foregroundStyle(D.muted)
+                HStack(spacing: 3) {
+                    ForEach(0..<5, id: \.self) { i in
+                        Capsule()
+                            .fill(i < lit ? prefs.accent : D.elevated)
+                            .frame(width: 14, height: 3)
+                    }
+                }
+                if store.next != nil {
+                    Circle().fill(prefs.accent).frame(width: 5, height: 5)
+                }
+                Spacer()
             }
         }
     }
@@ -1787,22 +1393,21 @@ struct HomeView: View {
         HStack(spacing: 14) {
             Image(systemName: r.icon)
                 .font(.scaled(24, weight: .light))
-                .foregroundStyle(lembreText)
+                .foregroundStyle(D.paper)
                 .frame(width: 58, height: 58)
                 .liquidGlass(.rounded(19), tint: palette[r.color % palette.count].opacity(0.4))
             VStack(alignment: .leading, spacing: 3) {
                 Text(prefs.t("next")).font(.scaled(10, weight: .semibold, design: .monospaced))
-                    .tracking(1.6).foregroundStyle(lembreMuted)
-                Text(r.title).font(.scaled(17, weight: .medium)).foregroundStyle(lembreText)
+                    .tracking(1.6).foregroundStyle(prefs.accent)
+                Text(r.title).font(.scaled(17, weight: .medium)).foregroundStyle(D.paper)
                     .lineLimit(2).minimumScaleFactor(0.8)
-                Text((r.note.isEmpty ? timeLabel(r.date) : "\(timeLabel(r.date)) · \(r.note)")
-                     + (r.isRecurring ? " · ↻ \(prefs.t(r.repeatRule))" : ""))
-                    .font(.scaled(13)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                Text(r.note.isEmpty ? timeLabel(r.date) : "\(timeLabel(r.date)) · \(r.note)")
+                    .font(.scaled(13)).foregroundStyle(D.paper.opacity(0.55)).lineLimit(1)
             }
             Spacer(minLength: 4)
             Text(shortTime(r.date))
                 .font(.scaled(20, weight: .light, design: .rounded))
-                .foregroundStyle(lembreText)
+                .foregroundStyle(D.paper)
         }
         .padding(16)
         .liquidGlass(.rounded(26), interactive: false)
@@ -1810,21 +1415,12 @@ struct HomeView: View {
 
     private var emptyCard: some View {
         Button { goMake() } label: {
-            VStack(spacing: 8) {
-                Text(prefs.t("allClear"))
-                    .font(.scaled(20, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(lembreText)
-                Text(prefs.t("dayYours"))
-                    .font(.scaled(13, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.55))
-                Text(prefs.t("createFirst"))
-                    .font(.scaled(12, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 16).frame(minHeight: 40)
-                    .liquidGlass(.capsule, tint: prefs.accent.opacity(0.9))
-                    .padding(.top, 6)
+            VStack(spacing: 6) {
+                Text(prefs.t("nothing")).font(.scaled(17, weight: .medium)).foregroundStyle(D.paper)
+                Text(prefs.t("createFirst")).font(.scaled(12, design: .monospaced)).foregroundStyle(prefs.accent)
             }
-            .frame(maxWidth: .infinity).padding(.vertical, 30)
+            .frame(maxWidth: .infinity).padding(.vertical, 26)
+            .liquidGlass(.rounded(26))
         }.buttonStyle(PressStyle(enabled: prefs.animations))
     }
 
@@ -1833,7 +1429,7 @@ struct HomeView: View {
             Button { withAnimation(prefs.anim) { store.toggle(r) } } label: {
                 Image(systemName: r.done ? "checkmark.circle.fill" : "circle")
                     .font(.scaled(20, weight: .light))
-                    .foregroundStyle(r.done ? prefs.accent : .white.opacity(0.6))
+                    .foregroundStyle(r.done ? prefs.accent : D.paper.opacity(0.6))
                     .symbolEffect(.bounce, value: r.done)
                     .frame(width: 40, height: 40)
                     .liquidGlass(.circle, tint: r.done ? prefs.accent.opacity(0.35) : nil)
@@ -1842,35 +1438,36 @@ struct HomeView: View {
                 .fill(palette[r.color % palette.count]).frame(width: 3, height: 26)
             VStack(alignment: .leading, spacing: 1) {
                 Text(r.title).font(.scaled(16))
-                    .foregroundStyle(.white.opacity(r.done ? 0.4 : 0.92))
+                    .foregroundStyle(D.paper.opacity(r.done ? 0.4 : 0.92))
                     .strikethrough(r.done, color: prefs.accent)
                     .lineLimit(1).truncationMode(.tail)
-                Text((r.note.isEmpty ? timeLabel(r.date) : "\(timeLabel(r.date)) · \(r.note)")
-                     + (r.isRecurring ? " · ↻" : ""))
-                    .font(.scaled(12)).foregroundStyle(lembreMuted).lineLimit(1)
+                Text(r.note.isEmpty ? timeLabel(r.date) : "\(timeLabel(r.date)) · \(r.note)")
+                    .font(.scaled(12)).foregroundStyle(D.paper.opacity(0.45)).lineLimit(1)
             }
             Spacer(minLength: 2)
             Image(systemName: r.icon)
                 .font(.scaled(13, weight: .light))
-                .foregroundStyle(.white.opacity(0.4))
+                .foregroundStyle(D.paper.opacity(0.4))
             Text(shortTime(r.date)).font(.scaled(15, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(D.paper.opacity(0.55))
                 .lineLimit(1).fixedSize(horizontal: true, vertical: false)
             Button { withAnimation(prefs.anim) { store.delete(r) } } label: {
                 Text("[x]").font(.scaled(12, design: .monospaced))
-                    .foregroundStyle(lembreMuted)
+                    .foregroundStyle(D.paper.opacity(0.5))
                     .frame(width: 38, height: 38)
                     .liquidGlass(.circle)
             }.buttonStyle(PressStyle(enabled: prefs.animations))
         }
-        .padding(.horizontal, 10).padding(.vertical, 6).frame(minHeight: 60)
-        .liquidGlass(.rounded(19), interactive: false)
+        .padding(.horizontal, 2).padding(.vertical, 6).frame(minHeight: 60)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(D.paper.opacity(0.08)).frame(height: 1)
+        }
     }
 
     private func glassButton(_ label: String, tint: Color?, dark: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(label).font(.scaled(14, weight: .bold, design: .monospaced))
-                .foregroundStyle(dark ? .black : .white)
+                .foregroundStyle(dark ? .black : D.paper)
                 .lineLimit(1).minimumScaleFactor(0.55)
                 .padding(.horizontal, 6)
                 .frame(maxWidth: .infinity).frame(minHeight: 50)
@@ -1883,17 +1480,6 @@ struct HomeView: View {
         let h24 = c.hour ?? 0
         let h = prefs.hour24 ? h24 : ((h24 + 11) % 12) + 1
         return String(format: "%02d:%02d", h, c.minute ?? 0)
-    }
-    static func afterLunch(now: Date = Date()) -> Date {
-        let cal = Calendar.current
-        var d = cal.date(bySettingHour: 13, minute: 0, second: 0, of: now) ?? now
-        if d <= now { d = cal.date(byAdding: .day, value: 1, to: d) ?? d }
-        return d
-    }
-    static func tomorrowMorning(now: Date = Date()) -> Date {
-        let cal = Calendar.current
-        let tomorrow = cal.date(byAdding: .day, value: 1, to: now) ?? now
-        return cal.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) ?? tomorrow
     }
     private func timeLabel(_ d: Date) -> String {
         let cal = Calendar.current
@@ -1916,41 +1502,23 @@ struct MakeView: View {
     @State private var date = Date().addingTimeInterval(3600)
     @State private var color = 0
     @State private var icon = "cube"
-    @State private var repeatRule = "none"
-    @State private var weekdays: Set<Int> = []
 
     var body: some View {
-        VStack(spacing: 10) {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 16) {
-                Text("[MAKE] · PRECISION INPUT").font(.scaled(13, weight: .semibold, design: .monospaced))
-                    .tracking(1.6).foregroundStyle(lembreMuted).padding(.top, 18)
-                sectionLabel("[01] " + prefs.t("what"))
-                // Titulo e a estrela: tipografia grande, sem capsula.
-                TextField("", text: $title,
-                          prompt: Text(prefs.t("what"))
-                            .foregroundColor(lembreMuted))
-                    .font(.scaled(30, weight: .semibold)).foregroundStyle(lembreText)
-                    .lineLimit(1)
-                    .padding(.vertical, 10)
-                Rectangle().fill(.white.opacity(0.18)).frame(height: 1)
-                // Nota discreta, secundaria.
-                TextField("", text: $note,
-                          prompt: Text(prefs.t("note"))
-                            .foregroundColor(lembreMuted))
-                    .font(.scaled(14)).foregroundStyle(.white.opacity(0.85))
-                    .padding(.vertical, 4)
+                Text("[MAKE]").font(.scaled(22, weight: .medium, design: .monospaced))
+                    .foregroundStyle(D.paper).padding(.top, 18)
+                sectionLabel("01 / \(prefs.t("what"))")
+                TextField(prefs.t("what"), text: $title)
+                    .font(.scaled(26, weight: .semibold)).foregroundStyle(D.paper)
+                    .padding(.horizontal, 18).frame(minHeight: 76)
+                    .liquidGlass(.rounded(19), interactive: false)
+                sectionLabel("02 / \(prefs.t("note"))")
+                TextField(prefs.t("note"), text: $note)
+                    .font(.scaled(15)).foregroundStyle(D.paper.opacity(0.9))
+                    .padding(.horizontal, 18).frame(minHeight: 48)
+                    .liquidGlass(.rounded(19), interactive: false)
 
-                sectionLabel("[02] " + prefs.t("when"))
-                VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(dateSummary)
-                        .font(.scaled(26, weight: .light, design: .rounded))
-                        .foregroundStyle(lembreText).lineLimit(1).minimumScaleFactor(0.6)
-                    Text(timeSummary)
-                        .font(.scaled(26, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(lembreText).lineLimit(1)
-                }
                 HStack(spacing: 8) {
                     quickChip(prefs.t("in5")) { date = Date().addingTimeInterval(300) }
                     quickChip(prefs.t("in1h")) { date = Date().addingTimeInterval(3600) }
@@ -1965,60 +1533,11 @@ struct MakeView: View {
                     .datePickerStyle(.compact)
                     .colorScheme(.dark)
                     .tint(prefs.accent)
-                    .labelsHidden()
+                    .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(16)
-                .liquidGlass(.rounded(24), interactive: false)
+                    .liquidGlass(.rounded(22), interactive: false)
 
-                sectionLabel("[03] " + prefs.t("repeat"))
-                HStack(spacing: 8) {
-                    ForEach(Array([("none", prefs.t("once")), ("daily", prefs.t("daily")),
-                             ("weekly", prefs.t("weekly"))].enumerated()), id: \.offset) { _, pair in
-                        Button {
-                            withAnimation(prefs.anim) {
-                                repeatRule = pair.0
-                                if pair.0 == "weekly" && weekdays.isEmpty {
-                                    weekdays = [Calendar.current.component(.weekday, from: date)]
-                                }
-                            }
-                            prefs.buzz()
-                        } label: {
-                            Text(pair.1)
-                                .font(.scaled(12, weight: .bold, design: .monospaced))
-                                .foregroundStyle(repeatRule == pair.0 ? .black : .white.opacity(0.75))
-                                .lineLimit(1).minimumScaleFactor(0.6)
-                                .frame(maxWidth: .infinity).frame(minHeight: 40)
-                                .liquidGlass(.capsule,
-                                             tint: repeatRule == pair.0 ? prefs.accent.opacity(0.9) : nil)
-                        }.buttonStyle(PressStyle(enabled: prefs.animations))
-                    }
-                }
-                if repeatRule == "weekly" {
-                    HStack(spacing: 6) {
-                        ForEach(1...7, id: \.self) { day in
-                            Button {
-                                withAnimation(prefs.anim) {
-                                    if weekdays.contains(day) {
-                                        if weekdays.count > 1 { weekdays.remove(day) }
-                                    } else { weekdays.insert(day) }
-                                }
-                                prefs.buzz()
-                            } label: {
-                                Text(String(L.weekdays(prefs.effectiveLang)[day].prefix(1)))
-                                    .font(.scaled(12, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(weekdays.contains(day) ? .black : .white.opacity(0.65))
-                                    .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
-                                    .liquidGlass(.circle,
-                                                 tint: weekdays.contains(day) ? prefs.accent.opacity(0.9) : nil)
-                            }.buttonStyle(PressStyle(enabled: prefs.animations))
-                        }
-                    }
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-                }
-
-                VStack(alignment: .leading, spacing: 12) {
-                sectionLabel("[04] " + prefs.t("icon") + " / " + prefs.t("color"))
+                sectionLabel("03 / \(prefs.t("icon")) · \(prefs.t("color"))")
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 8), spacing: 8) {
                     ForEach(reminderIcons, id: \.self) { name in
                         Button {
@@ -2027,7 +1546,7 @@ struct MakeView: View {
                         } label: {
                             Image(systemName: name)
                                 .font(.scaled(17, weight: .light))
-                                .foregroundStyle(icon == name ? .black : .white.opacity(0.75))
+                                .foregroundStyle(icon == name ? .black : D.paper.opacity(0.75))
                                 .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
                                 .liquidGlass(.circle, tint: icon == name ? prefs.accent.opacity(0.9) : nil)
                         }.buttonStyle(PressStyle(enabled: prefs.animations))
@@ -2041,7 +1560,7 @@ struct MakeView: View {
                             prefs.buzz()
                         } label: {
                             Circle().fill(palette[i]).frame(width: 26, height: 26)
-                                .overlay(Circle().strokeBorder(.white, lineWidth: color == i ? 2 : 0))
+                                .overlay(Circle().strokeBorder(D.paper, lineWidth: color == i ? 2 : 0))
                                 .scaleEffect(color == i && prefs.animations ? 1.12 : 1)
                                 .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
                                 .liquidGlass(.circle, tint: color == i ? palette[i].opacity(0.45) : nil)
@@ -2049,26 +1568,14 @@ struct MakeView: View {
                     }
                 }
 
-                }
-                .padding(16)
-                .liquidGlass(.rounded(24), interactive: false)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 2)
-            .padding(.bottom, 12)
-        }
-        // Salvar sempre visivel, fora do scroll.
-        VStack(spacing: 6) {
                 Button {
                     let name = title.trimmingCharacters(in: .whitespaces)
                     guard !name.isEmpty else { return }
                     store.requestNotifications()
                     store.add(Reminder(title: name,
                                        note: note.trimmingCharacters(in: .whitespaces),
-                                       date: date, color: color, icon: icon,
-                                       repeatRule: repeatRule,
-                                       weekdays: repeatRule == "weekly" ? Array(weekdays).sorted() : []))
-                    title = ""; note = ""; repeatRule = "none"; weekdays = []
+                                       date: date, color: color, icon: icon))
+                    title = ""; note = ""
                     done()
                 } label: {
                     Text(prefs.t("save"))
@@ -2082,37 +1589,27 @@ struct MakeView: View {
                 .opacity(title.trimmingCharacters(in: .whitespaces).isEmpty ? 0.45 : 1)
                 .animation(prefs.anim, value: title.isEmpty)
 
-                Text(store.loggedIn ? prefs.t("saveCloud") : prefs.t("guestSaved"))
+                Text(store.loggedIn ? prefs.t("saveCloud") : prefs.t("saveLocal"))
                     .font(.scaled(11, design: .monospaced))
-                    .foregroundStyle(lembreMuted)
+                    .foregroundStyle(D.paper.opacity(0.45))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 2)
+            .padding(.bottom, 12)
         }
-        .padding(.bottom, 4)
-        }
-    }
-
-    private var dateSummary: String {
-        let cal = Calendar.current
-        if cal.isDateInToday(date) { return prefs.t("today") }
-        if cal.isDateInTomorrow(date) { return prefs.t("tomorrow") }
-        let c = cal.dateComponents([.day, .month], from: date)
-        return "\(c.day ?? 1)/\(c.month ?? 1)"
-    }
-    private var timeSummary: String {
-        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
-        return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
     }
 
     private func sectionLabel(_ text: String) -> some View {
         Text(text.uppercased())
             .font(.scaled(10, weight: .semibold, design: .monospaced))
-            .tracking(1.6).foregroundStyle(lembreMuted)
+            .tracking(1.6).foregroundStyle(prefs.accent)
     }
 
     private func quickChip(_ label: String, action: @escaping () -> Void) -> some View {
         Button { withAnimation(prefs.anim) { action() }; prefs.buzz() } label: {
             Text(label)
                 .font(.scaled(12, weight: .semibold, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.85))
+                .foregroundStyle(D.paper.opacity(0.85))
                 .lineLimit(1).minimumScaleFactor(0.6)
                 .padding(.horizontal, 8)
                 .frame(maxWidth: .infinity).frame(minHeight: 38)
@@ -2133,21 +1630,14 @@ struct SettingsView: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("[STNGS]").font(.scaled(13, weight: .semibold, design: .monospaced))
-                        .tracking(1.6).foregroundStyle(lembreMuted)
-                    Text("System Configuration")
-                        .font(.scaled(26, weight: .semibold)).foregroundStyle(lembreText)
-                }
-                .padding(.top, 18)
+                Text("[STNGS]").font(.scaled(22, weight: .medium, design: .monospaced))
+                    .foregroundStyle(D.paper).padding(.top, 18)
 
                 profileCard
-                groupHeader(prefs.t("preferences"))
                 languageCard
                 notifCard
                 appearanceCard
                 behaviorCard
-                groupHeader(prefs.t("account"))
                 accountCard
 
                 if !store.status.isEmpty {
@@ -2155,9 +1645,9 @@ struct SettingsView: View {
                         .foregroundStyle(prefs.accent)
                 }
 
-                Text("[LBR] LEMBRE · 3.4\nfeito pra lembrar. [ * ]")
+                Text("[LBR] LEMBRE · 3.2-fixed · 4.0 INSTRUMENT\nfeito pra lembrar.")
                     .font(.scaled(11, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.35))
+                    .foregroundStyle(D.paper.opacity(0.35))
                     .padding(.top, 10)
                 Color.clear.frame(height: 8)
             }
@@ -2171,15 +1661,15 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 12) {
             sectionTitle(prefs.t("profile"))
             HStack(spacing: 14) {
-                AvatarView(prefs: prefs, size: 56)
+                AvatarView(prefs: prefs, size: 72)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(prefs.displayName.isEmpty
                          ? (store.username ?? prefs.t("noAccount"))
                          : prefs.displayName)
-                        .font(.scaled(18, weight: .semibold)).foregroundStyle(lembreText)
+                        .font(.scaled(18, weight: .semibold)).foregroundStyle(D.paper)
                     Text(store.username ?? prefs.t("noAccount"))
                         .font(.scaled(12, design: .monospaced))
-                        .foregroundStyle(lembreMuted)
+                        .foregroundStyle(D.paper.opacity(0.5))
                         .lineLimit(1).truncationMode(.middle)
                     if !prefs.bio.isEmpty {
                         Text(prefs.bio).font(.scaled(12))
@@ -2190,12 +1680,12 @@ struct SettingsView: View {
             }
             TextField(prefs.t("displayName"), text: $prefs.displayName)
                 .onSubmit { store.pushProfile() }
-                .font(.scaled(15)).foregroundStyle(lembreText)
+                .font(.scaled(15)).foregroundStyle(D.paper)
                 .padding(.horizontal, 16).frame(minHeight: 48)
                 .liquidGlass(.rounded(17), interactive: false)
             TextField(prefs.t("bio"), text: $prefs.bio)
                 .onSubmit { store.pushProfile() }
-                .font(.scaled(14)).foregroundStyle(.white.opacity(0.9))
+                .font(.scaled(14)).foregroundStyle(D.paper.opacity(0.9))
                 .padding(.horizontal, 16).frame(minHeight: 44)
                 .liquidGlass(.rounded(17), interactive: false)
 
@@ -2203,7 +1693,7 @@ struct SettingsView: View {
                 PhotosPicker(selection: $photoItem, matching: .images) {
                     Text(prefs.t("photo"))
                         .font(.scaled(13, weight: .bold, design: .monospaced))
-                        .foregroundStyle(lembreText)
+                        .foregroundStyle(D.paper)
                         .lineLimit(1).minimumScaleFactor(0.6)
                         .frame(maxWidth: .infinity).frame(minHeight: 44)
                         .liquidGlass(.capsule)
@@ -2214,7 +1704,7 @@ struct SettingsView: View {
                     } label: {
                         Text(prefs.t("removePhoto"))
                             .font(.scaled(12, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.65))
+                            .foregroundStyle(D.paper.opacity(0.65))
                             .lineLimit(1).minimumScaleFactor(0.6)
                             .padding(.horizontal, 12).frame(minHeight: 44)
                             .liquidGlass(.capsule)
@@ -2234,7 +1724,7 @@ struct SettingsView: View {
 
             Text(prefs.t("avatar").uppercased())
                 .font(.scaled(10, weight: .semibold, design: .monospaced))
-                .tracking(1.4).foregroundStyle(lembreMuted)
+                .tracking(1.4).foregroundStyle(D.paper.opacity(0.5))
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 8) {
                 ForEach(avatarSymbols, id: \.self) { name in
                     Button {
@@ -2244,7 +1734,7 @@ struct SettingsView: View {
                     } label: {
                         Image(systemName: name)
                             .font(.scaled(18, weight: .light))
-                            .foregroundStyle(prefs.avatar == name ? .black : .white.opacity(0.75))
+                            .foregroundStyle(prefs.avatar == name ? .black : D.paper.opacity(0.75))
                             .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
                             .liquidGlass(.circle, tint: prefs.avatar == name ? prefs.accent.opacity(0.9) : nil)
                     }.buttonStyle(PressStyle(enabled: prefs.animations))
@@ -2253,7 +1743,7 @@ struct SettingsView: View {
 
             Text(prefs.t("accent").uppercased())
                 .font(.scaled(10, weight: .semibold, design: .monospaced))
-                .tracking(1.4).foregroundStyle(lembreMuted)
+                .tracking(1.4).foregroundStyle(D.paper.opacity(0.5))
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 8), spacing: 8) {
                 ForEach(palette.indices, id: \.self) { i in
                     Button {
@@ -2262,7 +1752,7 @@ struct SettingsView: View {
                         prefs.buzz()
                     } label: {
                         Circle().fill(palette[i]).frame(width: 24, height: 24)
-                            .overlay(Circle().strokeBorder(.white, lineWidth: prefs.accentIdx == i ? 2 : 0))
+                            .overlay(Circle().strokeBorder(D.paper, lineWidth: prefs.accentIdx == i ? 2 : 0))
                             .scaleEffect(prefs.accentIdx == i && prefs.animations ? 1.15 : 1)
                             .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
                             .liquidGlass(.circle, tint: prefs.accentIdx == i ? palette[i].opacity(0.45) : nil)
@@ -2271,7 +1761,7 @@ struct SettingsView: View {
             }
             Text(prefs.t("profileLocal"))
                 .font(.scaled(10, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.35))
+                .foregroundStyle(D.paper.opacity(0.35))
         }
         .card(prefs)
     }
@@ -2292,9 +1782,9 @@ struct SettingsView: View {
             }
             Text(prefs.effectiveLang.flagName)
                 .font(.scaled(11, design: .monospaced))
-                .foregroundStyle(lembreMuted)
+                .foregroundStyle(D.paper.opacity(0.45))
         }
-        .padding(.vertical, 4)
+        .card(prefs)
     }
     private func langButton(label: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button {
@@ -2303,7 +1793,7 @@ struct SettingsView: View {
         } label: {
             Text(label)
                 .font(.scaled(13, weight: .bold, design: .monospaced))
-                .foregroundStyle(selected ? .black : .white.opacity(0.65))
+                .foregroundStyle(selected ? .black : D.paper.opacity(0.65))
                 .lineLimit(1).minimumScaleFactor(0.55)
                 .padding(.horizontal, 6)
                 .frame(maxWidth: .infinity).frame(minHeight: 44)
@@ -2323,7 +1813,7 @@ struct SettingsView: View {
                 prefs.buzz()
             }
         }
-        .padding(.vertical, 4)
+        .card(prefs)
     }
 
     private var appearanceCard: some View {
@@ -2334,7 +1824,7 @@ struct SettingsView: View {
             toggleRow(prefs.t("showSeconds"), isOn: $prefs.showSeconds)
             toggleRow(prefs.t("hour24"), isOn: $prefs.hour24)
             HStack {
-                Text(prefs.t("dust")).font(.scaled(14)).foregroundStyle(.white.opacity(0.9)).lineLimit(1).minimumScaleFactor(0.7)
+                Text(prefs.t("dust")).font(.scaled(14)).foregroundStyle(D.paper.opacity(0.9)).lineLimit(1).minimumScaleFactor(0.7)
                 Spacer(minLength: 8)
                 ForEach(Array([prefs.t("off"), prefs.t("low"), prefs.t("high")].enumerated()), id: \.offset) { i, label in
                     Button {
@@ -2343,7 +1833,7 @@ struct SettingsView: View {
                     } label: {
                         Text(label)
                             .font(.scaled(11, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(prefs.dust == i ? .black : .white.opacity(0.65))
+                            .foregroundStyle(prefs.dust == i ? .black : D.paper.opacity(0.65))
                             .padding(.horizontal, 12).frame(minHeight: 34)
                             .liquidGlass(.capsule, tint: prefs.dust == i ? prefs.accent.opacity(0.9) : nil)
                     }.buttonStyle(PressStyle(enabled: prefs.animations))
@@ -2352,14 +1842,14 @@ struct SettingsView: View {
             .padding(.horizontal, 14).frame(minHeight: 52)
             .liquidGlass(.rounded(17), interactive: false)
         }
-        .padding(.vertical, 4)
+        .card(prefs)
     }
 
     private var behaviorCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle(prefs.t("behavior"))
             HStack {
-                Text(prefs.t("snoozeMin")).font(.scaled(14)).foregroundStyle(.white.opacity(0.9)).lineLimit(1).minimumScaleFactor(0.7)
+                Text(prefs.t("snoozeMin")).font(.scaled(14)).foregroundStyle(D.paper.opacity(0.9)).lineLimit(1).minimumScaleFactor(0.7)
                 Spacer(minLength: 8)
                 ForEach([5, 9, 15, 30], id: \.self) { mins in
                     Button {
@@ -2369,7 +1859,7 @@ struct SettingsView: View {
                     } label: {
                         Text("\(mins)")
                             .font(.scaled(12, weight: .bold, design: .monospaced))
-                            .foregroundStyle(prefs.snoozeMin == mins ? .black : .white.opacity(0.65))
+                            .foregroundStyle(prefs.snoozeMin == mins ? .black : D.paper.opacity(0.65))
                             .frame(width: 42, height: 34)
                             .liquidGlass(.capsule, tint: prefs.snoozeMin == mins ? prefs.accent.opacity(0.9) : nil)
                     }.buttonStyle(PressStyle(enabled: prefs.animations))
@@ -2381,17 +1871,17 @@ struct SettingsView: View {
             toggleRow(prefs.t("liveAuto"), isOn: $prefs.liveAuto)
             settingButton("[ LIVE ACTIVITY ]", tint: nil, dark: false) { store.startLive() }
         }
-        .padding(.vertical, 4)
+        .card(prefs)
     }
 
     private var accountCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle(prefs.t("account"))
             Text(store.username ?? prefs.t("noAccount"))
-                .font(.scaled(17, weight: .medium)).foregroundStyle(lembreText)
+                .font(.scaled(17, weight: .medium)).foregroundStyle(D.paper)
                 .lineLimit(1).truncationMode(.middle)
             Text(store.loggedIn ? prefs.t("cloudData") : prefs.t("localData"))
-                .font(.scaled(12)).foregroundStyle(lembreMuted)
+                .font(.scaled(12)).foregroundStyle(D.paper.opacity(0.5))
             if store.loggedIn {
                 settingButton(prefs.t("syncNow"), tint: prefs.accent.opacity(0.85), dark: true) {
                     Task { await store.syncNow() }
@@ -2401,7 +1891,7 @@ struct SettingsView: View {
                     Text(prefs.t("deleteWarn"))
                         .font(.scaled(12)).foregroundStyle(.red.opacity(0.9))
                     SecureField(prefs.t("pass"), text: $deletePassword)
-                        .font(.scaled(15, design: .monospaced)).foregroundStyle(lembreText)
+                        .font(.scaled(15, design: .monospaced)).foregroundStyle(D.paper)
                         .padding(.horizontal, 16).frame(minHeight: 48)
                         .liquidGlass(.rounded(17), interactive: false)
                     settingButton(prefs.t("deleteAccount"), tint: .red.opacity(0.85), dark: false) {
@@ -2429,14 +1919,9 @@ struct SettingsView: View {
         .card(prefs)
     }
 
-    private func groupHeader(_ text: String) -> some View {
-        Text(text).font(.scaled(12, weight: .bold, design: .monospaced))
-            .tracking(2).foregroundStyle(.white.opacity(0.85))
-            .padding(.top, 14)
-    }
     private func sectionTitle(_ text: String) -> some View {
         Text(text).font(.scaled(10, weight: .semibold, design: .monospaced))
-            .tracking(1.6).foregroundStyle(lembreMuted)
+            .tracking(1.6).foregroundStyle(prefs.accent)
     }
 
     private func toggleRow(_ label: String, isOn: Binding<Bool>,
@@ -2447,12 +1932,12 @@ struct SettingsView: View {
             onChange()
         } label: {
             HStack {
-                Text(label).font(.scaled(14)).foregroundStyle(.white.opacity(0.9))
+                Text(label).font(.scaled(14)).foregroundStyle(D.paper.opacity(0.9))
                     .lineLimit(2).minimumScaleFactor(0.75)
                 Spacer(minLength: 8)
                 Text(isOn.wrappedValue ? "[x]" : "[ ]")
                     .font(.scaled(14, weight: .bold, design: .monospaced))
-                    .foregroundStyle(isOn.wrappedValue ? .black : .white.opacity(0.55))
+                    .foregroundStyle(isOn.wrappedValue ? .black : D.paper.opacity(0.55))
                     .frame(width: 52, height: 34)
                     .liquidGlass(.capsule, tint: isOn.wrappedValue ? prefs.accent.opacity(0.9) : nil)
             }
@@ -2464,7 +1949,7 @@ struct SettingsView: View {
     private func settingButton(_ label: String, tint: Color?, dark: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(label).font(.scaled(14, weight: .bold, design: .monospaced))
-                .foregroundStyle(dark ? .black : .white)
+                .foregroundStyle(dark ? .black : D.paper)
                 .lineLimit(1).minimumScaleFactor(0.55)
                 .padding(.horizontal, 8)
                 .frame(maxWidth: .infinity).frame(minHeight: 52)

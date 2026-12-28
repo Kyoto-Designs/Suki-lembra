@@ -20,13 +20,41 @@ targets:
       - name: Install app icon
         script: |
           python3 - <<'PY'
-          import base64, pathlib, os
+          import base64, pathlib, os, json, struct, subprocess
           src = pathlib.Path(os.environ["SRCROOT"]) / "SukiLembra" / "icon.b64"
-          dst = pathlib.Path(os.environ["SRCROOT"]) / "SukiLembra" / "Assets.xcassets" / "AppIcon.appiconset" / "AppIcon.png"
-          dst.parent.mkdir(parents=True, exist_ok=True)
-          dst.write_bytes(base64.b64decode(src.read_text()))
-          (dst.parent / "Contents.json").write_text('{"images":[{"idiom":"universal","platform":"ios","size":"1024x1024","filename":"AppIcon.png"}],"info":{"version":1,"author":"xcode"}}')
-          print("app icon installed:", dst.stat().st_size, "bytes")
+          d = pathlib.Path(os.environ["SRCROOT"]) / "SukiLembra" / "Assets.xcassets" / "AppIcon.appiconset"
+          d.mkdir(parents=True, exist_ok=True)
+          raw = base64.b64decode(src.read_text())
+          # Valida: PNG 1024x1024 RGB (opaco, sem alpha) — P0 icone transparente
+          assert raw[:8] == b"\x89PNG\r\n\x1a\n", "icon nao e PNG"
+          w, h = struct.unpack(">II", raw[16:24]); color_type = raw[25]
+          assert (w, h) == (1024, 1024), f"icon {w}x{h}"
+          assert color_type == 2, f"icon color_type={color_type} (esperado 2=RGB opaco)"
+          (d / "AppIcon.png").write_bytes(raw)
+          # Todos os tamanhos explicitos (iphone + ipad + marketing)
+          sizes = [("iphone","20x20","2x",40),("iphone","20x20","3x",60),
+                   ("iphone","29x29","2x",58),("iphone","29x29","3x",87),
+                   ("iphone","40x40","2x",80),("iphone","40x40","3x",120),
+                   ("iphone","60x60","2x",120),("iphone","60x60","3x",180),
+                   ("ipad","20x20","1x",20),("ipad","20x20","2x",40),
+                   ("ipad","29x29","1x",29),("ipad","29x29","2x",58),
+                   ("ipad","40x40","1x",40),("ipad","40x40","2x",80),
+                   ("ipad","76x76","1x",76),("ipad","76x76","2x",152),
+                   ("ipad","83.5x83.5","2x",167),
+                   ("ios-marketing","1024x1024","1x",1024)]
+          images = []
+          for idiom, size, scale, px in sizes:
+              name = f"AppIcon-{idiom}-{size}@{scale}.png"
+              if px == 1024:
+                  (d / name).write_bytes(raw)
+              else:
+                  subprocess.run(["sips","-z",str(px),str(px),str(d/"AppIcon.png"),
+                                  "--out",str(d/name)], check=True,
+                                 stdout=subprocess.DEVNULL)
+              images.append({"idiom":idiom,"size":size,"scale":scale,"filename":name})
+          (d / "Contents.json").write_text(json.dumps(
+              {"images":images,"info":{"version":1,"author":"xcode"}}))
+          print("app icon [ L ] opaco 1024 +", len(images), "tamanhos ok")
           PY
 
     info:
@@ -44,8 +72,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kyoto.sukilembra
-        MARKETING_VERSION: "3.4.0"
-        CURRENT_PROJECT_VERSION: "31"
+        MARKETING_VERSION: "3.2.1"
+        CURRENT_PROJECT_VERSION: "32"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -68,8 +96,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kyoto.sukilembra.widget
-        MARKETING_VERSION: "3.4.0"
-        CURRENT_PROJECT_VERSION: "31"
+        MARKETING_VERSION: "3.2.1"
+        CURRENT_PROJECT_VERSION: "32"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: YES
