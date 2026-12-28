@@ -7,7 +7,7 @@ import PhotosUI
 import UIKit
 #endif
 
-// MARK: - [ Lembre ] 3.2-fixed + 4.0 Digital Instrument (Lime Balanced)
+// MARK: - [ Lembre ] 4.0 Social Digital Instrument (sobre 3.2-fixed)
 // Base 3.2 (a melhor, Pan) + P0: icone [ L ] valido, notificacoes por
 // diff com IDs estaveis, persistencia com backup, sync/delete testados.
 // UI 4.0 sobre a 3.2: tokens, grafite solido, glass so interativo,
@@ -18,7 +18,7 @@ import UIKit
 // animacoes so transform/opacity, sync so quando muda. Nada por frame.
 // Backend: lembre-api.pages.dev (Sync).
 
-private let apiBase = "https://lembre-api.pages.dev"
+private let apiBase = "https://lembre-api.lembre-pan.workers.dev"
 
 // Tokens 4.0 Digital Instrument — Lime Balanced
 enum D {
@@ -153,6 +153,8 @@ enum L {
         "evening": ["pt": "boa noite", "en": "good evening", "de": "guten Abend", "it": "buonasera", "es": "buenas noches"],
         "remaining": ["pt": "restam", "en": "left", "de": "uebrig", "it": "restano", "es": "quedan"],
         "allDone": ["pt": "tudo feito *", "en": "all done *", "de": "alles fertig *", "it": "tutto fatto *", "es": "todo hecho *"],
+        "social": ["pt": "SOCIAL", "en": "SOCIAL", "de": "SOZIAL", "it": "SOCIAL", "es": "SOCIAL"],
+        "needAccount": ["pt": "entra numa conta pra usar Social (chat + Memory Link)", "en": "log in to use Social (chat + Memory Link)", "de": "Anmelden fuer Social", "it": "accedi per Social", "es": "entra para Social"],
         "hello": ["pt": "ola", "en": "hi", "de": "hallo", "it": "ciao", "es": "hola"],
     ]
 }
@@ -301,6 +303,24 @@ struct PressStyle: ButtonStyle {
     }
 }
 
+
+// Edge soft (GPT/Pan): conteudo desvanece sob barras, sem corte seco.
+// iOS 26: scrollEdgeEffectStyle(.soft) oficial; antes: mascara gradiente.
+extension View {
+    func softEdges() -> some View {
+        if #available(iOS 26.0, *) {
+            return AnyView(self.scrollEdgeEffectStyle(.soft, for: [.top, .bottom]))
+        } else {
+            return AnyView(self.mask(LinearGradient(stops: [
+                .init(color: .clear, location: 0),
+                .init(color: .black, location: 0.045),
+                .init(color: .black, location: 0.955),
+                .init(color: .clear, location: 1)],
+                startPoint: .top, endPoint: .bottom)))
+        }
+    }
+}
+
 // MARK: Modelo (compativel com dados 3.0: campos novos com decodeIfPresent)
 
 struct Reminder: Codable, Identifiable, Equatable {
@@ -346,6 +366,20 @@ extension JSONDecoder {
         let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601; return d
     }
 }
+
+
+struct ChatMsg: Codable, Identifiable, Equatable {
+    var id: String; var author: String; var authorId: String
+    var text: String; var at: Double; var mine: Bool?
+}
+struct ChatResponse: Decodable { var messages: [ChatMsg]?; var error: String? }
+struct ChatPostResponse: Decodable { var ok: Bool?; var message: ChatMsg?; var error: String? }
+struct LinkRec: Codable, Identifiable, Equatable {
+    var id: String; var other: String; var otherName: String
+    var status: String; var direction: String; var shared: [Reminder]
+}
+struct LinksResponse: Decodable { var links: [LinkRec]?; var error: String? }
+struct LinkResponse: Decodable { var ok: Bool?; var link: LinkRec?; var error: String? }
 
 // MARK: Live Activity (atributos compartilhados com a extensao)
 
@@ -400,6 +434,16 @@ final class Store: ObservableObject {
     @Published var awaitingCode = false
     @Published var busy = false
     @Published var toast: String? = nil
+    @Published var chat: [ChatMsg] = []
+    @Published var links: [LinkRec] = []
+    @Published var deviceSlots: Int = 0
+    @Published var deviceCooldown: Double = 0
+    var deviceId: String {
+        if let v = UserDefaults.standard.string(forKey: "lembre.deviceId") { return v }
+        let v = UUID().uuidString
+        UserDefaults.standard.set(v, forKey: "lembre.deviceId")
+        return v
+    }
     @Published var celebrate = 0
 
     weak var prefs: Prefs?
@@ -545,7 +589,7 @@ final class Store: ObservableObject {
         busy = true; status = "..."
         defer { busy = false }
         do {
-            let body = try JSONSerialization.data(withJSONObject: ["email": id, "username": id, "password": password])
+            let body = try JSONSerialization.data(withJSONObject: ["email": id, "username": id, "password": password, "deviceId": deviceId])
             let data = try await request("/login", method: "POST", body: body)
             let resp = try JSONDecoder().decode(AuthResponse.self, from: data)
             guard let tok = resp.token, let name = resp.username else {
@@ -582,7 +626,7 @@ final class Store: ObservableObject {
         busy = true; status = "..."
         defer { busy = false }
         do {
-            let body = try JSONSerialization.data(withJSONObject: ["email": email, "code": code.trimmingCharacters(in: .whitespaces)])
+            let body = try JSONSerialization.data(withJSONObject: ["email": email, "code": code.trimmingCharacters(in: .whitespaces), "deviceId": deviceId])
             let data = try await request("/auth/verify", method: "POST", body: body)
             let resp = try JSONDecoder().decode(AuthResponse.self, from: data)
             guard let tok = resp.token, let name = resp.username else {
@@ -711,6 +755,94 @@ final class Store: ObservableObject {
         await pushNow()
     }
 
+
+    // MARK: Social (chat global + Memory Link + device slots)
+    func loadDevice() async {
+        guard loggedIn else { return }
+        guard let data = try? await request("/device?deviceId=\(deviceId)", method: "GET", auth: true),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        deviceSlots = obj["slots"] as? Int ?? 0
+        deviceCooldown = obj["cooldownUntil"] as? Double ?? 0
+    }
+    func replaceIntent() async {
+        guard loggedIn else { return }
+        let body = try? JSONSerialization.data(withJSONObject: ["deviceId": deviceId])
+        _ = try? await request("/device/replace-intent", method: "POST", body: body, auth: true)
+        await loadDevice()
+        showToast("[ * ] cooldown de substituicao iniciado (7 dias)")
+    }
+    func loadSocial() async {
+        guard loggedIn else { return }
+        if let data = try? await request("/chat", method: "GET", auth: true),
+           let resp = try? JSONDecoder().decode(ChatResponse.self, from: data) {
+            chat = resp.messages ?? []
+        }
+        if let data = try? await request("/link", method: "GET", auth: true),
+           let resp = try? JSONDecoder.lembre.decode(LinksResponse.self, from: data) {
+            links = resp.links ?? []
+        }
+        await loadDevice()
+    }
+    func sendChat(_ text: String) async {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard loggedIn, !t.isEmpty else { return }
+        busy = true; defer { busy = false }
+        do {
+            let body = try JSONSerialization.data(withJSONObject: ["text": t])
+            let data = try await request("/chat", method: "POST", body: body, auth: true)
+            let resp = try JSONDecoder().decode(ChatPostResponse.self, from: data)
+            if let m = resp.message { chat.append(m); prefs?.buzz() }
+            else if let e = resp.error { showToast(e) }
+        } catch { showToast("Sync \u{2717}") }
+    }
+    func reportChat(_ m: ChatMsg) async {
+        let body = try? JSONSerialization.data(withJSONObject: ["id": m.id])
+        _ = try? await request("/chat/report", method: "POST", body: body, auth: true)
+        showToast("[ ! ] denunciado, obrigado")
+        await loadSocial()
+    }
+    func blockChat(_ m: ChatMsg) async {
+        let body = try? JSONSerialization.data(withJSONObject: ["authorId": m.authorId])
+        _ = try? await request("/chat/block", method: "POST", body: body, auth: true)
+        chat.removeAll { $0.authorId == m.authorId }
+        showToast("[ x ] usuario bloqueado")
+    }
+    func inviteLink(_ to: String) async {
+        guard loggedIn else { return }
+        busy = true; defer { busy = false }
+        do {
+            let body = try JSONSerialization.data(withJSONObject: ["to": to.trimmingCharacters(in: .whitespaces).lowercased()])
+            let data = try await request("/link/invite", method: "POST", body: body, auth: true)
+            let resp = try JSONDecoder.lembre.decode(LinkResponse.self, from: data)
+            if resp.link != nil { showToast("[ * ] convite Memory Link enviado"); prefs?.buzz(success: true) }
+            else if let e = resp.error { showToast(e) }
+        } catch { showToast("Sync \u{2717}") }
+        await loadSocial()
+    }
+    func respondLink(_ link: LinkRec, accept: Bool) async {
+        let body = try? JSONSerialization.data(withJSONObject: ["id": link.id, "accept": accept])
+        _ = try? await request("/link/respond", method: "POST", body: body, auth: true)
+        await loadSocial()
+    }
+    func shareReminder(_ link: LinkRec, _ r: Reminder) async {
+        struct Payload: Encodable { var id: String; var reminder: Reminder }
+        guard let body = try? JSONEncoder.lembre.encode(Payload(id: link.id, reminder: r)) else { return }
+        _ = try? await request("/link/share", method: "POST", body: body, auth: true)
+        showToast("[ * ] compartilhado: \(r.title)")
+        await loadSocial()
+    }
+    func toggleShared(_ link: LinkRec, _ r: Reminder) async {
+        let body = try? JSONSerialization.data(withJSONObject: ["id": link.id, "reminderId": r.id, "done": !r.done])
+        _ = try? await request("/link/toggle", method: "POST", body: body, auth: true)
+        prefs?.buzz(success: !r.done)
+        await loadSocial()
+    }
+    func revokeLink(_ link: LinkRec) async {
+        let body = try? JSONSerialization.data(withJSONObject: ["id": link.id])
+        _ = try? await request("/link", method: "DELETE", body: body, auth: true)
+        await loadSocial()
+    }
+
     // MARK: Notificacoes locais (+ banner em foreground + acoes)
 
     func setupNotifications() {
@@ -807,7 +939,21 @@ final class Store: ObservableObject {
         UNUserNotificationCenter.current().setBadgeCount(count) { _ in }
     }
 
-    // MARK: Live Activity (Dynamic Island / tela bloqueada)
+    
+struct ChatMsg: Codable, Identifiable, Equatable {
+    var id: String; var author: String; var authorId: String
+    var text: String; var at: Double; var mine: Bool?
+}
+struct ChatResponse: Decodable { var messages: [ChatMsg]?; var error: String? }
+struct ChatPostResponse: Decodable { var ok: Bool?; var message: ChatMsg?; var error: String? }
+struct LinkRec: Codable, Identifiable, Equatable {
+    var id: String; var other: String; var otherName: String
+    var status: String; var direction: String; var shared: [Reminder]
+}
+struct LinksResponse: Decodable { var links: [LinkRec]?; var error: String? }
+struct LinkResponse: Decodable { var ok: Bool?; var link: LinkRec?; var error: String? }
+
+// MARK: Live Activity (Dynamic Island / tela bloqueada)
 
     private func liveState(doneTitle: String? = nil) -> LembreAttributes.ContentState? {
         if let doneTitle {
@@ -935,12 +1081,14 @@ struct ContentView: View {
                 VStack(spacing: 0) {
                     header
                     Group {
-                        if tab == 1 {
+                        if tab == 3 {
                             SettingsView(store: store, prefs: prefs)
                         } else if tab == 2 {
                             MakeView(store: store, prefs: prefs) {
                                 withAnimation(prefs.anim) { tab = 0 }
                             }
+                        } else if tab == 1 {
+                            SocialView(store: store, prefs: prefs)
                         } else {
                             HomeView(store: store, prefs: prefs) {
                                 withAnimation(prefs.anim) { tab = 2 }
@@ -949,13 +1097,14 @@ struct ContentView: View {
                     }
                     .frame(maxHeight: .infinity)
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
-                    homeBar
                 }
                 .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
-                .padding(.bottom, 10)
+                .safeAreaInset(edge: .bottom) {
+                    homeBar.padding(.horizontal, 16).padding(.bottom, 10).padding(.top, 4)
+                }
             }
 
             if burstID > 0 && prefs.animations {
@@ -1027,7 +1176,7 @@ struct ContentView: View {
                     .lineLimit(1).truncationMode(.tail)
                     .layoutPriority(-1)
             }
-            Button { withAnimation(prefs.anim) { tab = 1 }; prefs.buzz() } label: {
+            Button { withAnimation(prefs.anim) { tab = 3 }; prefs.buzz() } label: {
                 ZStack(alignment: .bottomTrailing) {
                     AvatarView(prefs: prefs, size: 48)
                     Circle().fill(store.loggedIn ? prefs.accent : .red)
@@ -1041,10 +1190,10 @@ struct ContentView: View {
 
     private var homeBar: some View {
         HStack(spacing: 4) {
-            ForEach(Array(["[HOME]", "[STNGS]", "[MAKE]"].enumerated()), id: \.offset) { i, label in
+            ForEach(Array(["[HOME]", "[SOCIAL]", "[MAKE]", "[STNGS]"].enumerated()), id: \.offset) { i, label in
                 Button { withAnimation(prefs.anim) { tab = i }; prefs.buzz() } label: {
                     Text(label)
-                        .font(.scaled(14, weight: .semibold, design: .monospaced))
+                        .font(.scaled(12, weight: .semibold, design: .monospaced))
                         .foregroundStyle(tab == i ? D.paper : D.paper.opacity(0.45))
                         .lineLimit(1).minimumScaleFactor(0.6)
                         .frame(maxWidth: .infinity).frame(minHeight: 48)
@@ -1202,6 +1351,7 @@ struct LoginView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 16)
         }
+        .softEdges()
         .animation(prefs.animations ? .snappy(duration: 0.55) : nil, value: appeared)
         .animation(prefs.anim, value: store.awaitingCode)
         .onAppear { appeared = true }
@@ -1282,7 +1432,9 @@ struct HomeView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 2)
+            .padding(.bottom, 84)
         }
+        .softEdges()
     }
 
     private var greeting: some View {
@@ -1595,8 +1747,9 @@ struct MakeView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 2)
-            .padding(.bottom, 12)
+            .padding(.bottom, 96)
         }
+        .softEdges()
     }
 
     private func sectionLabel(_ text: String) -> some View {
@@ -1625,6 +1778,7 @@ struct SettingsView: View {
     @ObservedObject var prefs: Prefs
     @State private var photoItem: PhotosPickerItem?
     @State private var confirmingDelete = false
+    // device slots carregam no appear
     @State private var deletePassword = ""
 
     var body: some View {
@@ -1645,7 +1799,7 @@ struct SettingsView: View {
                         .foregroundStyle(prefs.accent)
                 }
 
-                Text("[LBR] LEMBRE · 3.2-fixed · 4.0 INSTRUMENT\nfeito pra lembrar.")
+                Text("[LBR] LEMBRE · 4.0 SOCIAL INSTRUMENT\nfeito pra lembrar.")
                     .font(.scaled(11, design: .monospaced))
                     .foregroundStyle(D.paper.opacity(0.35))
                     .padding(.top, 10)
@@ -1653,7 +1807,9 @@ struct SettingsView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 2)
+            .padding(.bottom, 84)
         }
+        .softEdges()
     }
 
     // Perfil personalizavel
@@ -1883,6 +2039,13 @@ struct SettingsView: View {
             Text(store.loggedIn ? prefs.t("cloudData") : prefs.t("localData"))
                 .font(.scaled(12)).foregroundStyle(D.paper.opacity(0.5))
             if store.loggedIn {
+                Text("DEVICE IDENTITY · \(store.deviceSlots)/2 contas neste aparelho" +
+                     (store.deviceCooldown > Date().timeIntervalSince1970 * 1000
+                      ? " · substituicao apos cooldown 7d" : ""))
+                    .font(.scaled(11, design: .monospaced)).foregroundStyle(D.paper.opacity(0.55))
+                settingButton("[ SUBSTITUIR CONTA (COOLDOWN 7D) ]", tint: nil, dark: false) {
+                    Task { await store.replaceIntent() }
+                }
                 settingButton(prefs.t("syncNow"), tint: prefs.accent.opacity(0.85), dark: true) {
                     Task { await store.syncNow() }
                 }
@@ -1974,6 +2137,225 @@ extension UIImage {
         let renderer = UIGraphicsImageRenderer(size: newSize)
         let resized = renderer.image { _ in draw(in: CGRect(origin: .zero, size: newSize)) }
         return resized.jpegData(compressionQuality: 0.8)
+    }
+}
+
+// MARK: Social — Memory Link + chat global (4.0, sobre 3.2-fixed)
+
+struct SocialView: View {
+    @ObservedObject var store: Store
+    @ObservedObject var prefs: Prefs
+    @State private var inviteTo = ""
+    @State private var draft = ""
+    @State private var shareTarget: LinkRec?
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("[SOCIAL]").font(.scaled(22, weight: .medium, design: .monospaced))
+                    .foregroundStyle(D.paper).padding(.top, 18)
+                Text("MEMORY LINK · CHAT GLOBAL")
+                    .font(.scaled(10, weight: .semibold, design: .monospaced))
+                    .tracking(1.6).foregroundStyle(prefs.accent)
+                if !store.loggedIn {
+                    Text(prefs.t("needAccount"))
+                        .font(.scaled(14)).foregroundStyle(D.paper.opacity(0.8))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16).liquidGlass(.rounded(22), interactive: false)
+                } else {
+                    linkCard
+                    chatCard
+                }
+                Color.clear.frame(height: 8)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 2)
+            .padding(.bottom, 84)
+        }
+        .softEdges()
+        .task {
+            await store.loadSocial()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                if store.loggedIn { await store.loadSocial() }
+            }
+        }
+        .sheet(item: $shareTarget) { link in
+            VStack(alignment: .leading, spacing: 12) {
+                Text("[ * ] compartilhar com \(link.otherName)")
+                    .font(.scaled(16, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(D.paper)
+                if store.reminders.isEmpty {
+                    Text(prefs.t("nothing")).foregroundStyle(D.muted)
+                }
+                ScrollView {
+                    VStack(spacing: 8) {
+                        ForEach(store.reminders) { r in
+                            Button {
+                                Task { await store.shareReminder(link, r); shareTarget = nil }
+                            } label: {
+                                HStack {
+                                    Image(systemName: r.icon).foregroundStyle(prefs.accent)
+                                    Text(r.title).foregroundStyle(D.paper).lineLimit(1)
+                                    Spacer()
+                                    Text("[ + ]").font(.scaled(12, design: .monospaced))
+                                        .foregroundStyle(prefs.accent)
+                                }
+                                .padding(14).liquidGlass(.rounded(17), interactive: false)
+                            }.buttonStyle(PressStyle(enabled: prefs.animations))
+                        }
+                    }
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(D.bg)
+            .preferredColorScheme(.dark)
+        }
+    }
+
+    private var linkCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("MEMORY LINK").font(.scaled(10, weight: .semibold, design: .monospaced))
+                .tracking(1.6).foregroundStyle(prefs.accent)
+            HStack(spacing: 8) {
+                TextField("email/usuario da pessoa", text: $inviteTo)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .font(.scaled(14, design: .monospaced)).foregroundStyle(D.paper)
+                    .padding(.horizontal, 14).frame(minHeight: 48)
+                    .liquidGlass(.rounded(17), interactive: false)
+                Button {
+                    Task { await store.inviteLink(inviteTo); inviteTo = "" }
+                } label: {
+                    Text("[ CONVIDAR ]").font(.scaled(12, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.black).lineLimit(1).minimumScaleFactor(0.6)
+                        .padding(.horizontal, 12).frame(minHeight: 48)
+                        .liquidGlass(.capsule, tint: prefs.accent.opacity(0.9))
+                }.buttonStyle(PressStyle(enabled: prefs.animations))
+            }
+            if store.links.isEmpty {
+                Text("nenhum link ainda. convida alguem e compartilha so os lembretes que tu escolher.")
+                    .font(.scaled(12)).foregroundStyle(D.muted)
+            }
+            ForEach(store.links) { link in
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(link.otherName).font(.scaled(15, weight: .semibold))
+                                .foregroundStyle(D.paper)
+                            Text("\(link.other) · \(link.status)")
+                                .font(.scaled(11, design: .monospaced)).foregroundStyle(D.muted)
+                        }
+                        Spacer()
+                        if link.status == "pending" && link.direction == "received" {
+                            smallBtn("[ ACEITAR ]", accent: true) {
+                                Task { await store.respondLink(link, accept: true) }
+                            }
+                            smallBtn("[ x ]", accent: false) {
+                                Task { await store.respondLink(link, accept: false) }
+                            }
+                        } else if link.status == "accepted" {
+                            smallBtn("[ + LEMBRETE ]", accent: true) { shareTarget = link }
+                            smallBtn("[ REVOGAR ]", accent: false) {
+                                Task { await store.revokeLink(link) }
+                            }
+                        }
+                    }
+                    ForEach(link.shared) { r in
+                        HStack(spacing: 10) {
+                            Button { Task { await store.toggleShared(link, r) } } label: {
+                                Image(systemName: r.done ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(r.done ? prefs.accent : D.muted)
+                                    .frame(width: 36, height: 36).liquidGlass(.circle)
+                            }.buttonStyle(PressStyle(enabled: prefs.animations))
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(r.title).font(.scaled(14))
+                                    .foregroundStyle(D.paper.opacity(r.done ? 0.4 : 0.92))
+                                    .strikethrough(r.done, color: prefs.accent).lineLimit(1)
+                                Text(sharedTime(r.date)).font(.scaled(11, design: .monospaced))
+                                    .foregroundStyle(D.muted)
+                            }
+                            Spacer()
+                        }
+                    }
+                }
+                .padding(12).liquidGlass(.rounded(17), interactive: false)
+            }
+        }
+        .card(prefs)
+    }
+
+    private var chatCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("CHAT GLOBAL").font(.scaled(10, weight: .semibold, design: .monospaced))
+                    .tracking(1.6).foregroundStyle(prefs.accent)
+                Spacer()
+                smallBtn("[ ATUALIZAR ]", accent: false) { Task { await store.loadSocial() } }
+            }
+            Text("publico pra quem tem conta. sem email exposto. denuncia esconde com 3 reports; bloquear some na hora.")
+                .font(.scaled(11)).foregroundStyle(D.muted)
+            if store.chat.isEmpty {
+                Text("nenhuma mensagem ainda. diz oi *")
+                    .font(.scaled(13)).foregroundStyle(D.muted)
+            }
+            ForEach(store.chat) { m in
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(m.mine == true ? "tu" : m.author)
+                            .font(.scaled(11, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(m.mine == true ? prefs.accent : D.paper.opacity(0.75))
+                        Text(chatTime(m.at)).font(.scaled(10, design: .monospaced))
+                            .foregroundStyle(D.muted)
+                        Spacer()
+                        if m.mine != true {
+                            smallBtn("[ ! ]", accent: false) { Task { await store.reportChat(m) } }
+                            smallBtn("[ BLOQUEAR ]", accent: false) { Task { await store.blockChat(m) } }
+                        }
+                    }
+                    Text(m.text).font(.scaled(14)).foregroundStyle(D.paper.opacity(0.92))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(10).liquidGlass(.rounded(14), interactive: false)
+            }
+            HStack(spacing: 8) {
+                TextField("mensagem...", text: $draft, axis: .vertical)
+                    .lineLimit(1...3)
+                    .font(.scaled(14)).foregroundStyle(D.paper)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .liquidGlass(.rounded(17), interactive: false)
+                Button {
+                    let t = draft; draft = ""
+                    Task { await store.sendChat(t) }
+                } label: {
+                    Text("[ ENVIAR ]").font(.scaled(12, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.black).lineLimit(1)
+                        .padding(.horizontal, 12).frame(minHeight: 48)
+                        .liquidGlass(.capsule, tint: prefs.accent.opacity(0.9))
+                }.buttonStyle(PressStyle(enabled: prefs.animations))
+                .opacity(draft.trimmingCharacters(in: .whitespaces).isEmpty ? 0.45 : 1)
+            }
+        }
+        .card(prefs)
+    }
+
+    private func smallBtn(_ label: String, accent: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label).font(.scaled(11, weight: .bold, design: .monospaced))
+                .foregroundStyle(accent ? .black : D.paper.opacity(0.75))
+                .lineLimit(1).minimumScaleFactor(0.6)
+                .padding(.horizontal, 10).frame(minHeight: 36)
+                .liquidGlass(.capsule, tint: accent ? prefs.accent.opacity(0.9) : nil)
+        }.buttonStyle(PressStyle(enabled: prefs.animations))
+    }
+    private func sharedTime(_ d: Date) -> String {
+        let c = Calendar.current.dateComponents([.day, .month, .hour, .minute], from: d)
+        return String(format: "%02d/%02d %02d:%02d", c.day ?? 1, c.month ?? 1, c.hour ?? 0, c.minute ?? 0)
+    }
+    private func chatTime(_ ms: Double) -> String {
+        let d = Date(timeIntervalSince1970: ms / 1000)
+        let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+        return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
     }
 }
 
