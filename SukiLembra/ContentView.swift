@@ -3,11 +3,13 @@ import Combine
 import UserNotifications
 import ActivityKit
 import PhotosUI
+import AuthenticationServices
 #if canImport(UIKit)
 import UIKit
 #endif
 
-// MARK: - [ Lembre ] 4.1 OTA + conta sem email (sobre 4.0/3.2-fixed)
+// MARK: - [ Lembre ] 4.2 i18n total + Memory Link link/codigo + Apple ID
+// 4.1 OTA + conta sem email (sobre 4.0/3.2-fixed)
 // OTA: config remota (GitHub ota.json, fallback Cloudflare /ota) muda
 // anuncio/tagline/versao nova sem IPA novo. iOS nao troca binario OTA:
 // codigo novo = IPA novo, app avisa e abre o link da release.
@@ -87,7 +89,7 @@ enum Lang: String, CaseIterable {
 
 enum L {
     static func t(_ key: String, _ lang: Lang) -> String {
-        dict[key]?[lang.rawValue] ?? dict[key]?["pt"] ?? key
+        dict[key]?[lang.rawValue] ?? dict[key]?["en"] ?? key
     }
     static func weekdays(_ lang: Lang) -> [String] {
         switch lang {
@@ -183,6 +185,61 @@ enum L {
         "allDone": ["pt": "tudo feito *", "en": "all done *", "de": "alles fertig *", "it": "tutto fatto *", "es": "todo hecho *"],
         "social": ["pt": "SOCIAL", "en": "SOCIAL", "de": "SOZIAL", "it": "SOCIAL", "es": "SOCIAL"],
         "needAccount": ["pt": "entra numa conta pra usar Social (chat + Memory Link)", "en": "log in to use Social (chat + Memory Link)", "de": "Anmelden fuer Social", "it": "accedi per Social", "es": "entra para Social"],
+
+        "updateOta": ["pt": "[ ATUALIZAR OTA ]", "en": "[ UPDATE OTA ]", "de": "[ OTA AKTUALISIEREN ]", "it": "[ AGGIORNA OTA ]", "es": "[ ACTUALIZAR OTA ]"],
+        "deviceIdentity": ["pt": "contas neste aparelho", "en": "accounts on this device", "de": "Konten auf diesem Geraet", "it": "account su questo dispositivo", "es": "cuentas en este dispositivo"],
+        "replaceAfter": ["pt": "substituicao apos cooldown 7d", "en": "replacement after 7d cooldown", "de": "Ersatz nach 7d Cooldown", "it": "sostituzione dopo cooldown 7g", "es": "sustitucion tras cooldown 7d"],
+        "replaceAccount": ["pt": "[ SUBSTITUIR CONTA (COOLDOWN 7D) ]", "en": "[ REPLACE ACCOUNT (7D COOLDOWN) ]", "de": "[ KONTO ERSETZEN (7D) ]", "it": "[ SOSTITUISCI ACCOUNT (7G) ]", "es": "[ SUSTITUIR CUENTA (7D) ]"],
+        "madeToRemember": ["pt": "feito pra lembrar.", "en": "made to remember.", "de": "gemacht zum Merken.", "it": "fatto per ricordare.", "es": "hecho para recordar."],
+        "socialPaused": ["pt": "[ SOCIAL pausado ]", "en": "[ SOCIAL paused ]", "de": "[ SOCIAL pausiert ]", "it": "[ SOCIAL in pausa ]", "es": "[ SOCIAL pausado ]"],
+        "newVersion": ["pt": "nova versao %@ disponivel — toca pra baixar o IPA", "en": "new version %@ available — tap to download the IPA", "de": "neue Version %@ verfuegbar — tippen fuer IPA", "it": "nuova versione %@ disponibile — tocca per IPA", "es": "nueva version %@ disponible — toca para IPA"],
+        "shareWith": ["pt": "[ * ] compartilhar com %@", "en": "[ * ] share with %@", "de": "[ * ] teilen mit %@", "it": "[ * ] condividi con %@", "es": "[ * ] compartir con %@"],
+        "inviteUser": ["pt": "usuario da pessoa", "en": "person's username", "de": "Benutzername der Person", "it": "nome utente della persona", "es": "usuario de la persona"],
+        "invite": ["pt": "[ CONVIDAR ]", "en": "[ INVITE ]", "de": "[ EINLADEN ]", "it": "[ INVITA ]", "es": "[ INVITAR ]"],
+        "noLink": ["pt": "nenhum link ainda. convida alguem e compartilha so os lembretes que tu escolher.", "en": "no link yet. invite someone and share only the reminders you choose.", "de": "noch kein Link. Lade jemanden ein und teile nur gewaehlte Erinnerungen.", "it": "nessun link. invita qualcuno e condividi solo i promemoria scelti.", "es": "sin link aun. invita a alguien y comparte solo los elegidos."],
+        "accept": ["pt": "[ ACEITAR ]", "en": "[ ACCEPT ]", "de": "[ ANNEHMEN ]", "it": "[ ACCETTA ]", "es": "[ ACEPTAR ]"],
+        "addReminder": ["pt": "[ + LEMBRETE ]", "en": "[ + REMINDER ]", "de": "[ + ERINNERUNG ]", "it": "[ + PROMEMORIA ]", "es": "[ + RECORDATORIO ]"],
+        "revoke": ["pt": "[ REVOGAR ]", "en": "[ REVOKE ]", "de": "[ WIDERRUFEN ]", "it": "[ REVOCA ]", "es": "[ REVOCAR ]"],
+        "pending": ["pt": "pendente", "en": "pending", "de": "ausstehend", "it": "in attesa", "es": "pendiente"],
+        "accepted": ["pt": "aceito", "en": "accepted", "de": "akzeptiert", "it": "accettato", "es": "aceptado"],
+        "rejected": ["pt": "recusado", "en": "rejected", "de": "abgelehnt", "it": "rifiutato", "es": "rechazado"],
+        "globalChat": ["pt": "CHAT GLOBAL", "en": "GLOBAL CHAT", "de": "GLOBALER CHAT", "it": "CHAT GLOBALE", "es": "CHAT GLOBAL"],
+        "refresh": ["pt": "[ ATUALIZAR ]", "en": "[ REFRESH ]", "de": "[ AKTUALISIEREN ]", "it": "[ AGGIORNA ]", "es": "[ ACTUALIZAR ]"],
+        "chatNote": ["pt": "publico pra quem tem conta. sem email exposto. denuncia esconde com 3 reports; bloquear some na hora.", "en": "public for account holders. no email exposed. 3 reports hide a message; blocking hides instantly.", "de": "oeffentlich fuer Konten. keine E-Mail sichtbar. 3 Meldungen verstecken; Blockieren sofort.", "it": "pubblico per chi ha account. nessuna email esposta. 3 segnalazioni nascondono; bloccare subito.", "es": "publico para cuentas. sin email expuesto. 3 denuncias ocultan; bloquear al instante."],
+        "noMessages": ["pt": "nenhuma mensagem ainda. diz oi *", "en": "no messages yet. say hi *", "de": "noch keine Nachrichten. sag hallo *", "it": "nessun messaggio. di ciao *", "es": "sin mensajes aun. di hola *"],
+        "you": ["pt": "tu", "en": "you", "de": "du", "it": "tu", "es": "tu"],
+        "block": ["pt": "[ BLOQUEAR ]", "en": "[ BLOCK ]", "de": "[ BLOCKIEREN ]", "it": "[ BLOCCA ]", "es": "[ BLOQUEAR ]"],
+        "message": ["pt": "mensagem...", "en": "message...", "de": "Nachricht...", "it": "messaggio...", "es": "mensaje..."],
+        "send": ["pt": "[ ENVIAR ]", "en": "[ SEND ]", "de": "[ SENDEN ]", "it": "[ INVIA ]", "es": "[ ENVIAR ]"],
+        "myInvite": ["pt": "MEU LINK DE CONVITE", "en": "MY INVITE LINK", "de": "MEIN EINLADUNGSLINK", "it": "IL MIO LINK INVITO", "es": "MI LINK DE INVITACION"],
+        "createInvite": ["pt": "[ CRIAR LINK ]", "en": "[ CREATE LINK ]", "de": "[ LINK ERSTELLEN ]", "it": "[ CREA LINK ]", "es": "[ CREAR LINK ]"],
+        "copy": ["pt": "[ COPIAR ]", "en": "[ COPY ]", "de": "[ KOPIEREN ]", "it": "[ COPIA ]", "es": "[ COPIAR ]"],
+        "share": ["pt": "[ COMPARTILHAR ]", "en": "[ SHARE ]", "de": "[ TEILEN ]", "it": "[ CONDIVIDI ]", "es": "[ COMPARTIR ]"],
+        "copied": ["pt": "[ * ] link copiado", "en": "[ * ] link copied", "de": "[ * ] Link kopiert", "it": "[ * ] link copiato", "es": "[ * ] link copiado"],
+        "inviteHint": ["pt": "manda o link ou codigo pra pessoa. ela entra na conta, cola em [SOCIAL] e voces conectam. vale 7 dias, 1 uso.", "en": "send the link or code. they log in, paste it in [SOCIAL], and you connect. valid 7 days, 1 use.", "de": "Sende Link oder Code. Person meldet sich an, fuegt in [SOCIAL] ein. 7 Tage, 1x.", "it": "invia link o codice. accede, incolla in [SOCIAL] e vi collegate. 7 giorni, 1 uso.", "es": "envia link o codigo. entra, pega en [SOCIAL] y se conectan. 7 dias, 1 uso."],
+        "haveCode": ["pt": "TENHO UM CODIGO/LINK", "en": "I HAVE A CODE/LINK", "de": "ICH HABE EINEN CODE/LINK", "it": "HO UN CODICE/LINK", "es": "TENGO UN CODIGO/LINK"],
+        "pasteCode": ["pt": "cola codigo ou link", "en": "paste code or link", "de": "Code oder Link einfuegen", "it": "incolla codice o link", "es": "pega codigo o link"],
+        "join": ["pt": "[ CONECTAR ]", "en": "[ CONNECT ]", "de": "[ VERBINDEN ]", "it": "[ COLLEGA ]", "es": "[ CONECTAR ]"],
+        "inviteShareText": ["pt": "conecta comigo no [ Lembre ] Memory Link: %@", "en": "connect with me on [ Lembre ] Memory Link: %@", "de": "verbinde dich mit mir im [ Lembre ] Memory Link: %@", "it": "collegati con me su [ Lembre ] Memory Link: %@", "es": "conectate conmigo en [ Lembre ] Memory Link: %@"],
+        "appleLogin": ["pt": "[ ENTRAR COM APPLE ID ]", "en": "[ SIGN IN WITH APPLE ID ]", "de": "[ MIT APPLE ID ANMELDEN ]", "it": "[ ACCEDI CON APPLE ID ]", "es": "[ ENTRAR CON APPLE ID ]"],
+        "appleNote": ["pt": "Apple ID precisa entitlement no certificado; se falhar, entra com usuario/senha.", "en": "Apple ID needs the entitlement in the signing cert; if it fails, use username/password.", "de": "Apple ID braucht Entitlement im Zertifikat; sonst Benutzername/Passwort.", "it": "Apple ID richiede entitlement nel certificato; altrimenti utente/password.", "es": "Apple ID necesita entitlement en el certificado; si falla, usuario/contrasena."],
+        "errUserMin": ["pt": "usuario: minimo 3 caracteres", "en": "username: at least 3 characters", "de": "Benutzername: mind. 3 Zeichen", "it": "nome utente: min. 3 caratteri", "es": "usuario: minimo 3 caracteres"],
+        "errPassMin": ["pt": "senha: minimo 6 caracteres", "en": "password: at least 6 characters", "de": "Passwort: mind. 6 Zeichen", "it": "password: min. 6 caratteri", "es": "contrasena: minimo 6 caracteres"],
+        "errUserFormat": ["pt": "usuario: 3-24 letras/numeros . _ -", "en": "username: 3-24 letters/numbers . _ -", "de": "Benutzername: 3-24 Buchstaben/Zahlen . _ -", "it": "nome utente: 3-24 lettere/numeri . _ -", "es": "usuario: 3-24 letras/numeros . _ -"],
+        "errTryAgain": ["pt": "nao deu, tenta de novo", "en": "that did not work, try again", "de": "hat nicht geklappt, nochmal", "it": "non ha funzionato, riprova", "es": "no funciono, intenta de nuevo"],
+        "errOffline": ["pt": "sem conexao, tenta de novo", "en": "no connection, try again", "de": "keine Verbindung, nochmal", "it": "nessuna connessione, riprova", "es": "sin conexion, intenta de nuevo"],
+        "errEmail": ["pt": "email invalido", "en": "invalid email", "de": "ungueltige E-Mail", "it": "email non valida", "es": "email invalido"],
+        "errCode": ["pt": "codigo errado", "en": "wrong code", "de": "falscher Code", "it": "codice errato", "es": "codigo incorrecto"],
+        "errSyncLogin": ["pt": "Sync: entra numa conta", "en": "Sync: log in first", "de": "Sync: erst anmelden", "it": "Sync: accedi prima", "es": "Sync: entra primero"],
+        "toastCooldown": ["pt": "[ * ] cooldown de substituicao iniciado (7 dias)", "en": "[ * ] replacement cooldown started (7 days)", "de": "[ * ] Ersatz-Cooldown gestartet (7 Tage)", "it": "[ * ] cooldown sostituzione iniziato (7 giorni)", "es": "[ * ] cooldown de sustitucion iniciado (7 dias)"],
+        "toastReported": ["pt": "[ ! ] denunciado, obrigado", "en": "[ ! ] reported, thanks", "de": "[ ! ] gemeldet, danke", "it": "[ ! ] segnalato, grazie", "es": "[ ! ] denunciado, gracias"],
+        "toastBlocked": ["pt": "[ x ] usuario bloqueado", "en": "[ x ] user blocked", "de": "[ x ] Nutzer blockiert", "it": "[ x ] utente bloccato", "es": "[ x ] usuario bloqueado"],
+        "toastInviteSent": ["pt": "[ * ] convite Memory Link enviado", "en": "[ * ] Memory Link invite sent", "de": "[ * ] Memory-Link-Einladung gesendet", "it": "[ * ] invito Memory Link inviato", "es": "[ * ] invitacion Memory Link enviada"],
+        "toastShared": ["pt": "[ * ] compartilhado: %@", "en": "[ * ] shared: %@", "de": "[ * ] geteilt: %@", "it": "[ * ] condiviso: %@", "es": "[ * ] compartido: %@"],
+        "toastLiveOff": ["pt": "Live Activity desligada nos Ajustes do iOS", "en": "Live Activity is off in iOS Settings", "de": "Live Activity ist in iOS-Einstellungen aus", "it": "Live Activity disattivata nelle Impostazioni iOS", "es": "Live Activity desactivada en Ajustes iOS"],
+        "toastLiveFail": ["pt": "Live Activity nao iniciou", "en": "Live Activity did not start", "de": "Live Activity startete nicht", "it": "Live Activity non avviata", "es": "Live Activity no inicio"],
+        "toastConnected": ["pt": "[ * ] Memory Link conectado", "en": "[ * ] Memory Link connected", "de": "[ * ] Memory Link verbunden", "it": "[ * ] Memory Link collegato", "es": "[ * ] Memory Link conectado"],
+        "toastInviteReady": ["pt": "[ * ] link de convite pronto", "en": "[ * ] invite link ready", "de": "[ * ] Einladungslink bereit", "it": "[ * ] link invito pronto", "es": "[ * ] link de invitacion listo"],
         "hello": ["pt": "ola", "en": "hi", "de": "hallo", "it": "ciao", "es": "hola"],
     ]
 }
@@ -252,6 +309,43 @@ final class Prefs: ObservableObject {
     var accent: Color { palette[((accentIdx % palette.count) + palette.count) % palette.count] }
     var anim: Animation? { animations ? .snappy(duration: 0.32) : nil }
     func t(_ key: String) -> String { L.t(key, effectiveLang) }
+    func fmt(_ key: String, _ arg: String) -> String { String(format: t(key), arg) }
+    /// Erros do servidor vem em PT (backend); traduz os conhecidos.
+    func serverError(_ raw: String?) -> String {
+        guard let raw, !raw.isEmpty else { return t("errTryAgain") }
+        let map: [String: String] = [
+            "conta nao encontrada": "errTryAgain", "senha errada": "errCode",
+            "este usuario ja existe, entra": "haveAccount",
+            "este email ja tem conta, entra": "haveAccount",
+            "usuario: 3-24 letras/numeros . _ -": "errUserFormat",
+            "senha minima 6 caracteres": "errPassMin",
+            "email invalido": "errEmail", "codigo errado": "errCode",
+            "codigo expirado, pede outro": "errCode",
+            "sessao invalida": "errSyncLogin",
+            "destinatario invalido": "errTryAgain",
+            "conta nao encontrada (confere email/usuario exato)": "errTryAgain",
+            "ja existe convite/link com essa pessoa": "accepted",
+            "convite nao encontrado": "errCode",
+            "link/lembrete invalido": "errTryAgain",
+            "codigo de convite invalido ou expirado": "errCode",
+            "nao podes conectar contigo mesmo": "errTryAgain",
+            "apple token invalido": "errTryAgain",
+            "mensagem vazia": "message", "links demais (anti-spam)": "errTryAgain",
+            "spam detectado": "errTryAgain",
+            "calma: 1 mensagem a cada 3s": "errTryAgain",
+            "limite de 30 mensagens/hora": "errTryAgain",
+            "mensagem nao encontrada": "noMessages",
+            "envio de email ainda nao configurado no servidor": "errOffline",
+            "espera 1 minuto pra pedir outro codigo": "errTryAgain",
+            "muitos codigos, tenta daqui a 1 hora": "errTryAgain",
+            "muitas tentativas, pede outro codigo": "errCode",
+            "rota nao encontrada": "errTryAgain",
+            "deviceId invalido": "errTryAgain",
+        ]
+        if let k = map[raw] { return t(k) }
+        if raw.contains("ja tem 2 contas") { return t("deviceIdentity") + " 2/2" }
+        return raw
+    }
     func buzz(success: Bool = false) {
         guard haptics else { return }
         #if canImport(UIKit)
@@ -490,6 +584,8 @@ final class Store: ObservableObject {
     @Published var links: [LinkRec] = []
     @Published var deviceSlots: Int = 0
     @Published var deviceCooldown: Double = 0
+    @Published var inviteCode: String = ""
+    @Published var inviteURL: String = ""
     var deviceId: String {
         if let v = UserDefaults.standard.string(forKey: "lembre.deviceId") { return v }
         let v = UUID().uuidString
@@ -563,7 +659,7 @@ final class Store: ObservableObject {
     func add(_ r: Reminder) {
         reminders.append(r); persist()
         prefs?.buzz()
-        showToast("[ * ] \(prefs?.t("saved") ?? "salvo"): \(r.title)")
+        showToast("[ * ] \(prefs?.t("saved") ?? "saved"): \(r.title)")
         if prefs?.liveAuto == true { startLive() }
     }
 
@@ -576,7 +672,7 @@ final class Store: ObservableObject {
         if nowDone {
             celebrate += 1
             prefs?.buzz(success: true)
-            showToast("[ ✓ ] \(prefs?.t("taskDone") ?? "feito"): \(title)")
+            showToast("[ ✓ ] \(prefs?.t("taskDone") ?? "done"): \(title)")
             if prefs?.notifyDone != false { notifyDoneNow(title: title) }
             endLive(doneTitle: title)
         } else {
@@ -601,7 +697,7 @@ final class Store: ObservableObject {
         UserDefaults.standard.set(Array(dead.suffix(500)), forKey: "lembre.deletedIDs")
         reminders.removeAll { $0.id == r.id }; persist()
         prefs?.buzz()
-        showToast("[ x ] \(prefs?.t("deleted") ?? "apagado"): \(r.title)")
+        showToast("[ x ] \(prefs?.t("deleted") ?? "deleted"): \(r.title)")
         updateLive()
     }
 
@@ -630,14 +726,18 @@ final class Store: ObservableObject {
         prefs?.buzz(success: true)
         await pull(mergeLocal: true)
         await pullProfile()
+        if let pending = UserDefaults.standard.string(forKey: "lembre.pendingInvite"), !pending.isEmpty {
+            UserDefaults.standard.removeObject(forKey: "lembre.pendingInvite")
+            await redeemInvite(pending)
+        }
         schedulePush()
     }
 
     /// Login: email (contas novas) ou usuario (contas antigas).
     func login(identifier raw: String, password: String) async {
         let id = raw.trimmingCharacters(in: .whitespaces).lowercased()
-        guard id.count >= 3 else { status = "usuario: minimo 3 caracteres"; return }
-        guard password.count >= 6 else { status = "senha: minimo 6 caracteres"; return }
+        guard id.count >= 3 else { status = prefs?.t("errUserMin") ?? "username"; return }
+        guard password.count >= 6 else { status = prefs?.t("errPassMin") ?? "password"; return }
         busy = true; status = "..."
         defer { busy = false }
         do {
@@ -645,19 +745,19 @@ final class Store: ObservableObject {
             let data = try await request("/login", method: "POST", body: body)
             let resp = try JSONDecoder().decode(AuthResponse.self, from: data)
             guard let tok = resp.token, let name = resp.username else {
-                status = resp.error ?? "nao deu, tenta de novo"; return
+                status = prefs?.serverError(resp.error) ?? "error"; return
             }
             await finishAuth(token: tok, name: name)
-        } catch { status = "sem conexao, tenta de novo" }
+        } catch { status = prefs?.t("errOffline") ?? "offline" }
     }
 
     /// Criar conta 4.1: usuario + senha, SEM email/codigo.
     func register(username raw: String, password: String) async {
         let user = raw.trimmingCharacters(in: .whitespaces).lowercased()
         guard user.range(of: "^[a-z0-9._-]{3,24}$", options: .regularExpression) != nil else {
-            status = "usuario: 3-24 letras/numeros . _ -"; return
+            status = prefs?.t("errUserFormat") ?? "username"; return
         }
-        guard password.count >= 6 else { status = "senha: minimo 6 caracteres"; return }
+        guard password.count >= 6 else { status = prefs?.t("errPassMin") ?? "password"; return }
         busy = true; status = "..."
         defer { busy = false }
         do {
@@ -665,17 +765,17 @@ final class Store: ObservableObject {
             let data = try await request("/register", method: "POST", body: body)
             let resp = try JSONDecoder().decode(AuthResponse.self, from: data)
             guard let tok = resp.token, let name = resp.username else {
-                status = resp.error ?? "nao deu, tenta de novo"; return
+                status = prefs?.serverError(resp.error) ?? "error"; return
             }
             await finishAuth(token: tok, name: name)
-        } catch { status = "sem conexao, tenta de novo" }
+        } catch { status = prefs?.t("errOffline") ?? "offline" }
     }
 
     /// Legado (nao usado na UI 4.1): codigo por email.
     func requestCode(email raw: String, password: String) async {
         let email = raw.trimmingCharacters(in: .whitespaces).lowercased()
-        guard email.contains("@"), email.contains(".") else { status = "email invalido"; return }
-        guard password.count >= 6 else { status = "senha: minimo 6 caracteres"; return }
+        guard email.contains("@"), email.contains(".") else { status = prefs?.t("errEmail") ?? "email"; return }
+        guard password.count >= 6 else { status = prefs?.t("errPassMin") ?? "password"; return }
         busy = true; status = "..."
         defer { busy = false }
         do {
@@ -684,12 +784,12 @@ final class Store: ObservableObject {
             let resp = try JSONDecoder().decode(AuthResponse.self, from: data)
             if resp.ok == true {
                 awaitingCode = true
-                status = prefs?.t("codeSent") ?? "codigo enviado"
+                status = prefs?.t("codeSent") ?? "code sent"
                 prefs?.buzz(success: true)
             } else {
-                status = resp.error ?? "nao deu, tenta de novo"
+                status = prefs?.serverError(resp.error) ?? "error"
             }
-        } catch { status = "sem conexao, tenta de novo" }
+        } catch { status = prefs?.t("errOffline") ?? "offline" }
     }
 
     /// Criar conta passo 2: codigo de 6 digitos -> conta criada.
@@ -702,10 +802,10 @@ final class Store: ObservableObject {
             let data = try await request("/auth/verify", method: "POST", body: body)
             let resp = try JSONDecoder().decode(AuthResponse.self, from: data)
             guard let tok = resp.token, let name = resp.username else {
-                status = resp.error ?? "codigo errado"; return
+                status = prefs?.serverError(resp.error) ?? "code"; return
             }
             await finishAuth(token: tok, name: name)
-        } catch { status = "sem conexao, tenta de novo" }
+        } catch { status = prefs?.t("errOffline") ?? "offline" }
     }
 
     /// Deletar conta pra sempre (servidor apaga conta+dados+perfil+sessoes).
@@ -716,7 +816,7 @@ final class Store: ObservableObject {
             let body = try JSONSerialization.data(withJSONObject: ["password": password])
             let data = try await request("/account", method: "DELETE", body: body, auth: true)
             let resp = try JSONDecoder().decode(AuthResponse.self, from: data)
-            guard resp.ok == true else { status = resp.error ?? "nao deu"; return false }
+            guard resp.ok == true else { status = prefs?.serverError(resp.error) ?? "error"; return false }
             token = nil; username = nil; guest = false
             UserDefaults.standard.removeObject(forKey: "lembre.username")
             UserDefaults.standard.removeObject(forKey: "lembre.deletedIDs")
@@ -725,7 +825,7 @@ final class Store: ObservableObject {
             prefs?.resetAccount()
             status = ""
             return true
-        } catch { status = "sem conexao, tenta de novo"; return false }
+        } catch { status = prefs?.t("errOffline") ?? "offline"; return false }
     }
 
     // Perfil sincronizado (nome/bio/avatar/cor/foto pequena)
@@ -792,7 +892,7 @@ final class Store: ObservableObject {
                 persist(push: false)
                 status = "Sync \u{2713}"
             } else if let err = resp.error {
-                status = err
+                status = prefs?.serverError(err) ?? err
             }
         } catch {
             status = "Sync \u{2717}"
@@ -821,7 +921,7 @@ final class Store: ObservableObject {
     }
 
     func syncNow() async {
-        guard loggedIn else { status = "Sync: entra numa conta"; return }
+        guard loggedIn else { status = prefs?.t("errSyncLogin") ?? "Sync"; return }
         busy = true; defer { busy = false }
         await pull(mergeLocal: true)
         await pushNow()
@@ -841,7 +941,7 @@ final class Store: ObservableObject {
         let body = try? JSONSerialization.data(withJSONObject: ["deviceId": deviceId])
         _ = try? await request("/device/replace-intent", method: "POST", body: body, auth: true)
         await loadDevice()
-        showToast("[ * ] cooldown de substituicao iniciado (7 dias)")
+        showToast(prefs?.t("toastCooldown") ?? "[ * ] cooldown")
     }
     func loadSocial() async {
         guard loggedIn else { return }
@@ -864,20 +964,20 @@ final class Store: ObservableObject {
             let data = try await request("/chat", method: "POST", body: body, auth: true)
             let resp = try JSONDecoder().decode(ChatPostResponse.self, from: data)
             if let m = resp.message { chat.append(m); prefs?.buzz() }
-            else if let e = resp.error { showToast(e) }
+            else if let e = resp.error { showToast(prefs?.serverError(e) ?? e) }
         } catch { showToast("Sync \u{2717}") }
     }
     func reportChat(_ m: ChatMsg) async {
         let body = try? JSONSerialization.data(withJSONObject: ["id": m.id])
         _ = try? await request("/chat/report", method: "POST", body: body, auth: true)
-        showToast("[ ! ] denunciado, obrigado")
+        showToast(prefs?.t("toastReported") ?? "[ ! ]")
         await loadSocial()
     }
     func blockChat(_ m: ChatMsg) async {
         let body = try? JSONSerialization.data(withJSONObject: ["authorId": m.authorId])
         _ = try? await request("/chat/block", method: "POST", body: body, auth: true)
         chat.removeAll { $0.authorId == m.authorId }
-        showToast("[ x ] usuario bloqueado")
+        showToast(prefs?.t("toastBlocked") ?? "[ x ]")
     }
     func inviteLink(_ to: String) async {
         guard loggedIn else { return }
@@ -886,8 +986,8 @@ final class Store: ObservableObject {
             let body = try JSONSerialization.data(withJSONObject: ["to": to.trimmingCharacters(in: .whitespaces).lowercased()])
             let data = try await request("/link/invite", method: "POST", body: body, auth: true)
             let resp = try JSONDecoder.lembre.decode(LinkResponse.self, from: data)
-            if resp.link != nil { showToast("[ * ] convite Memory Link enviado"); prefs?.buzz(success: true) }
-            else if let e = resp.error { showToast(e) }
+            if resp.link != nil { showToast(prefs?.t("toastInviteSent") ?? "[ * ]"); prefs?.buzz(success: true) }
+            else if let e = resp.error { showToast(prefs?.serverError(e) ?? e) }
         } catch { showToast("Sync \u{2717}") }
         await loadSocial()
     }
@@ -900,7 +1000,7 @@ final class Store: ObservableObject {
         struct Payload: Encodable { var id: String; var reminder: Reminder }
         guard let body = try? JSONEncoder.lembre.encode(Payload(id: link.id, reminder: r)) else { return }
         _ = try? await request("/link/share", method: "POST", body: body, auth: true)
-        showToast("[ * ] compartilhado: \(r.title)")
+        showToast(prefs?.fmt("toastShared", r.title) ?? "[ * ] \(r.title)")
         await loadSocial()
     }
     func toggleShared(_ link: LinkRec, _ r: Reminder) async {
@@ -908,6 +1008,71 @@ final class Store: ObservableObject {
         _ = try? await request("/link/toggle", method: "POST", body: body, auth: true)
         prefs?.buzz(success: !r.done)
         await loadSocial()
+    }
+    func createInviteCode() async {
+        guard loggedIn else { return }
+        busy = true; defer { busy = false }
+        do {
+            let data = try await request("/link/invite-code", method: "POST", auth: true)
+            let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+            if let code = obj?["code"] as? String, let url = obj?["url"] as? String {
+                inviteCode = code; inviteURL = url
+                showToast(prefs?.t("toastInviteReady") ?? "[ * ]")
+                prefs?.buzz(success: true)
+            } else if let e = obj?["error"] as? String {
+                showToast(prefs?.serverError(e) ?? e)
+            }
+        } catch { showToast(prefs?.t("errOffline") ?? "offline") }
+    }
+    static func extractInviteCode(_ raw: String) -> String {
+        let up = raw.uppercased()
+        if let r = up.range(of: "CODE=") {
+            let tail = String(up[r.upperBound...])
+            let code = tail.prefix { $0.isLetter || $0.isNumber || $0 == "-" }
+            return String(code)
+        }
+        let cleaned = up.filter { $0.isLetter || $0.isNumber || $0 == "-" }
+        return cleaned
+    }
+    func redeemInvite(_ raw: String) async {
+        let code = Store.extractInviteCode(raw)
+        guard !code.isEmpty else { return }
+        guard loggedIn else {
+            UserDefaults.standard.set(code, forKey: "lembre.pendingInvite")
+            showToast(prefs?.t("needAccount") ?? "login")
+            return
+        }
+        busy = true; defer { busy = false }
+        do {
+            let body = try JSONSerialization.data(withJSONObject: ["code": code])
+            let data = try await request("/link/redeem", method: "POST", body: body, auth: true)
+            let resp = try JSONDecoder.lembre.decode(LinkResponse.self, from: data)
+            if resp.link != nil {
+                showToast(prefs?.t("toastConnected") ?? "[ * ]")
+                prefs?.buzz(success: true)
+            } else if let e = resp.error {
+                showToast(prefs?.serverError(e) ?? e)
+            }
+        } catch { showToast(prefs?.t("errOffline") ?? "offline") }
+        await loadSocial()
+    }
+    /// Sign in with Apple: token vai pro backend verificar (JWKS Apple).
+    /// Precisa entitlement com.apple.developer.applesignin no perfil
+    /// que assina o IPA; sem isso o iOS recusa antes (erro honesto).
+    func loginWithApple(idToken: String, fullName: String?) async {
+        busy = true; status = "..."
+        defer { busy = false }
+        do {
+            var obj: [String: Any] = ["identityToken": idToken, "deviceId": deviceId]
+            if let fullName, !fullName.isEmpty { obj["fullName"] = fullName }
+            let body = try JSONSerialization.data(withJSONObject: obj)
+            let data = try await request("/auth/apple", method: "POST", body: body)
+            let resp = try JSONDecoder().decode(AuthResponse.self, from: data)
+            guard let tok = resp.token, let name = resp.username else {
+                status = prefs?.serverError(resp.error) ?? "Apple ID"; return
+            }
+            await finishAuth(token: tok, name: name)
+        } catch { status = prefs?.t("errOffline") ?? "offline" }
     }
     func revokeLink(_ link: LinkRec) async {
         let body = try? JSONSerialization.data(withJSONObject: ["id": link.id])
@@ -922,7 +1087,7 @@ final class Store: ObservableObject {
         NotifDelegate.shared.store = self
         center.delegate = NotifDelegate.shared
         let done = UNNotificationAction(identifier: "LEMBRE_DONE",
-                                        title: prefs?.t("doneBtn") ?? "[FEITO]", options: [])
+                                        title: prefs?.t("doneBtn") ?? "[DONE]", options: [])
         let snooze = UNNotificationAction(identifier: "LEMBRE_SNOOZE",
                                           title: "[SNOOZE \(prefs?.snoozeMin ?? 9)]", options: [])
         let cat = UNNotificationCategory(identifier: "LEMBRE", actions: [done, snooze],
@@ -997,7 +1162,7 @@ final class Store: ObservableObject {
     private func notifyDoneNow(title: String) {
         let center = UNUserNotificationCenter.current()
         let content = UNMutableNotificationContent()
-        content.title = "[ Lembre ] ✓ \(prefs?.t("taskDone") ?? "feito")"
+        content.title = "[ Lembre ] ✓ \(prefs?.t("taskDone") ?? "done")"
         content.body = title
         if prefs?.soundOn != false { content.sound = .default }
         content.interruptionLevel = .timeSensitive
@@ -1027,10 +1192,10 @@ final class Store: ObservableObject {
     func startLive() {
         guard #available(iOS 16.2, *) else { return }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
-            showToast("Live Activity desligada nos Ajustes do iOS"); return
+            showToast(prefs?.t("toastLiveOff") ?? "Live Activity"); return
         }
         guard let state = liveState() else {
-            showToast(prefs?.t("nothing") ?? "nada agendado."); return
+            showToast(prefs?.t("nothing") ?? "nothing scheduled."); return
         }
         Task {
             for a in Activity<LembreAttributes>.activities { await a.end(nil, dismissalPolicy: .immediate) }
@@ -1040,7 +1205,7 @@ final class Store: ObservableObject {
                                          pushType: nil)
                 showToast("[ LIVE ] \(state.title) · \(state.time)")
             } catch {
-                showToast("Live Activity nao iniciou")
+                showToast(prefs?.t("toastLiveFail") ?? "Live Activity")
             }
         }
     }
@@ -1150,7 +1315,7 @@ struct ContentView: View {
                             if store.ota.socialEnabled {
                                 SocialView(store: store, prefs: prefs)
                             } else {
-                                Text("[ SOCIAL pausado ]")
+                                Text(prefs.t("socialPaused"))
                                     .font(.scaled(14, design: .monospaced))
                                     .foregroundStyle(D.muted)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1220,6 +1385,14 @@ struct ContentView: View {
             store.reschedule()
         }
         .dismissKeyboardOnTap()
+        .onOpenURL { url in
+            // lembre://join?code=XXXX (link do Memory Link)
+            let code = Store.extractInviteCode(url.absoluteString)
+            if !code.isEmpty {
+                tab = 1
+                Task { await store.redeemInvite(code) }
+            }
+        }
         .task {
             store.prefs = prefs
             await store.fetchOTA()
@@ -1237,7 +1410,7 @@ struct ContentView: View {
                 HStack(spacing: 8) {
                     Text("[ * ]").font(.scaled(12, weight: .bold, design: .monospaced))
                     Text(store.updateAvailable
-                         ? "nova versao \(store.ota.latestVersion) disponivel — toca pra baixar o IPA"
+                         ? prefs.fmt("newVersion", store.ota.latestVersion)
                          : store.ota.announcement)
                         .font(.scaled(12, design: .monospaced))
                         .lineLimit(2).multilineTextAlignment(.leading)
@@ -1387,6 +1560,33 @@ struct LoginView: View {
                         .frame(maxWidth: .infinity).frame(minHeight: 54)
                         .liquidGlass(.capsule, tint: prefs.accent.opacity(0.9))
                 }.buttonStyle(PressStyle(enabled: prefs.animations)).disabled(store.busy)
+
+                SignInWithAppleButton(.signIn) { request in
+                    request.requestedScopes = [.fullName]
+                } onCompletion: { result in
+                    switch result {
+                    case .success(let auth):
+                        if let cred = auth.credential as? ASAuthorizationAppleIDCredential,
+                           let data = cred.identityToken,
+                           let token = String(data: data, encoding: .utf8) {
+                            let name = [cred.fullName?.givenName, cred.fullName?.familyName]
+                                .compactMap { $0 }.joined(separator: " ")
+                            Task { await store.loginWithApple(idToken: token, fullName: name) }
+                        } else {
+                            store.status = prefs.t("appleNote")
+                        }
+                    case .failure:
+                        // Sem entitlement no perfil que assinou = iOS recusa.
+                        store.status = prefs.t("appleNote")
+                    }
+                }
+                .signInWithAppleButtonStyle(.white)
+                .frame(maxWidth: .infinity).frame(height: 50)
+                .clipShape(Capsule())
+                Text(prefs.t("appleNote"))
+                    .font(.scaled(10, design: .monospaced))
+                    .foregroundStyle(D.paper.opacity(0.4))
+                    .multilineTextAlignment(.center)
 
                 Button {
                     withAnimation(prefs.anim) { register.toggle(); store.awaitingCode = false }
@@ -1874,7 +2074,7 @@ struct SettingsView: View {
                         .foregroundStyle(prefs.accent)
                 }
 
-                Text("[LBR] LEMBRE · 4.1 OTA\nfeito pra lembrar. " + store.otaStatus)
+                Text("[LBR] LEMBRE · 4.2\n" + prefs.t("madeToRemember") + " " + store.otaStatus)
                     .font(.scaled(11, design: .monospaced))
                     .foregroundStyle(D.paper.opacity(0.35))
                     .padding(.top, 10)
@@ -2114,15 +2314,15 @@ struct SettingsView: View {
                 .lineLimit(1).truncationMode(.middle)
             Text(store.loggedIn ? prefs.t("cloudData") : prefs.t("localData"))
                 .font(.scaled(12)).foregroundStyle(D.paper.opacity(0.5))
-            settingButton("[ ATUALIZAR OTA ] " + store.otaStatus, tint: nil, dark: false) {
+            settingButton(prefs.t("updateOta") + " " + store.otaStatus, tint: nil, dark: false) {
                 Task { await store.fetchOTA(); store.showToast(store.otaStatus) }
             }
             if store.loggedIn {
-                Text("DEVICE IDENTITY · \(store.deviceSlots)/2 contas neste aparelho" +
+                Text("DEVICE IDENTITY · \(store.deviceSlots)/2 " + prefs.t("deviceIdentity") +
                      (store.deviceCooldown > Date().timeIntervalSince1970 * 1000
-                      ? " · substituicao apos cooldown 7d" : ""))
+                      ? " · " + prefs.t("replaceAfter") : ""))
                     .font(.scaled(11, design: .monospaced)).foregroundStyle(D.paper.opacity(0.55))
-                settingButton("[ SUBSTITUIR CONTA (COOLDOWN 7D) ]", tint: nil, dark: false) {
+                settingButton(prefs.t("replaceAccount"), tint: nil, dark: false) {
                     Task { await store.replaceIntent() }
                 }
                 settingButton(prefs.t("syncNow"), tint: prefs.accent.opacity(0.85), dark: true) {
@@ -2227,6 +2427,7 @@ struct SocialView: View {
     @State private var inviteTo = ""
     @State private var draft = ""
     @State private var shareTarget: LinkRec?
+    @State private var redeemCode = ""
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -2262,7 +2463,7 @@ struct SocialView: View {
         }
         .sheet(item: $shareTarget) { link in
             VStack(alignment: .leading, spacing: 12) {
-                Text("[ * ] compartilhar com \(link.otherName)")
+                Text(prefs.fmt("shareWith", link.otherName))
                     .font(.scaled(16, weight: .semibold, design: .monospaced))
                     .foregroundStyle(D.paper)
                 if store.reminders.isEmpty {
@@ -2298,8 +2499,10 @@ struct SocialView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("MEMORY LINK").font(.scaled(10, weight: .semibold, design: .monospaced))
                 .tracking(1.6).foregroundStyle(prefs.accent)
+            inviteLinkBox
+            redeemBox
             HStack(spacing: 8) {
-                TextField("usuario da pessoa", text: $inviteTo)
+                TextField(prefs.t("inviteUser"), text: $inviteTo)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .font(.scaled(14, design: .monospaced)).foregroundStyle(D.paper)
                     .padding(.horizontal, 14).frame(minHeight: 48)
@@ -2307,14 +2510,14 @@ struct SocialView: View {
                 Button {
                     Task { await store.inviteLink(inviteTo); inviteTo = "" }
                 } label: {
-                    Text("[ CONVIDAR ]").font(.scaled(12, weight: .bold, design: .monospaced))
+                    Text(prefs.t("invite")).font(.scaled(12, weight: .bold, design: .monospaced))
                         .foregroundStyle(.black).lineLimit(1).minimumScaleFactor(0.6)
                         .padding(.horizontal, 12).frame(minHeight: 48)
                         .liquidGlass(.capsule, tint: prefs.accent.opacity(0.9))
                 }.buttonStyle(PressStyle(enabled: prefs.animations))
             }
             if store.links.isEmpty {
-                Text("nenhum link ainda. convida alguem e compartilha so os lembretes que tu escolher.")
+                Text(prefs.t("noLink"))
                     .font(.scaled(12)).foregroundStyle(D.muted)
             }
             ForEach(store.links) { link in
@@ -2323,20 +2526,20 @@ struct SocialView: View {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(link.otherName).font(.scaled(15, weight: .semibold))
                                 .foregroundStyle(D.paper)
-                            Text("\(link.other) · \(link.status)")
+                            Text("\(link.other) · \(prefs.t(link.status))")
                                 .font(.scaled(11, design: .monospaced)).foregroundStyle(D.muted)
                         }
                         Spacer()
                         if link.status == "pending" && link.direction == "received" {
-                            smallBtn("[ ACEITAR ]", accent: true) {
+                            smallBtn(prefs.t("accept"), accent: true) {
                                 Task { await store.respondLink(link, accept: true) }
                             }
                             smallBtn("[ x ]", accent: false) {
                                 Task { await store.respondLink(link, accept: false) }
                             }
                         } else if link.status == "accepted" {
-                            smallBtn("[ + LEMBRETE ]", accent: true) { shareTarget = link }
-                            smallBtn("[ REVOGAR ]", accent: false) {
+                            smallBtn(prefs.t("addReminder"), accent: true) { shareTarget = link }
+                            smallBtn(prefs.t("revoke"), accent: false) {
                                 Task { await store.revokeLink(link) }
                             }
                         }
@@ -2365,24 +2568,89 @@ struct SocialView: View {
         .card(prefs)
     }
 
+    private var inviteLinkBox: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(prefs.t("myInvite")).font(.scaled(10, weight: .semibold, design: .monospaced))
+                .tracking(1.4).foregroundStyle(D.muted)
+            Text(prefs.t("inviteHint")).font(.scaled(11)).foregroundStyle(D.muted)
+            if store.inviteURL.isEmpty {
+                Button { Task { await store.createInviteCode() } } label: {
+                    Text(prefs.t("createInvite")).font(.scaled(12, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.black).frame(maxWidth: .infinity).frame(minHeight: 44)
+                        .liquidGlass(.capsule, tint: prefs.accent.opacity(0.9))
+                }.buttonStyle(PressStyle(enabled: prefs.animations))
+            } else {
+                Text(store.inviteCode)
+                    .font(.scaled(20, weight: .bold, design: .monospaced))
+                    .foregroundStyle(prefs.accent).textSelection(.enabled)
+                Text(store.inviteURL)
+                    .font(.scaled(11, design: .monospaced)).foregroundStyle(D.paper.opacity(0.7))
+                    .lineLimit(2).textSelection(.enabled)
+                HStack(spacing: 8) {
+                    Button {
+                        UIPasteboard.general.string = store.inviteURL
+                        store.showToast(prefs.t("copied")); prefs.buzz(success: true)
+                    } label: {
+                        Text(prefs.t("copy")).font(.scaled(12, weight: .bold, design: .monospaced))
+                            .foregroundStyle(D.paper).frame(maxWidth: .infinity).frame(minHeight: 42)
+                            .liquidGlass(.capsule)
+                    }.buttonStyle(PressStyle(enabled: prefs.animations))
+                    ShareLink(item: prefs.fmt("inviteShareText", store.inviteURL)) {
+                        Text(prefs.t("share")).font(.scaled(12, weight: .bold, design: .monospaced))
+                            .foregroundStyle(.black).frame(maxWidth: .infinity).frame(minHeight: 42)
+                            .liquidGlass(.capsule, tint: prefs.accent.opacity(0.9))
+                    }
+                    Button { Task { await store.createInviteCode() } } label: {
+                        Text(prefs.t("refresh")).font(.scaled(11, weight: .bold, design: .monospaced))
+                            .foregroundStyle(D.paper.opacity(0.75)).padding(.horizontal, 10).frame(minHeight: 42)
+                            .liquidGlass(.capsule)
+                    }.buttonStyle(PressStyle(enabled: prefs.animations))
+                }
+            }
+        }
+        .padding(12).liquidGlass(.rounded(17), interactive: false)
+    }
+    private var redeemBox: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(prefs.t("haveCode")).font(.scaled(10, weight: .semibold, design: .monospaced))
+                .tracking(1.4).foregroundStyle(D.muted)
+            HStack(spacing: 8) {
+                TextField(prefs.t("pasteCode"), text: $redeemCode)
+                    .textInputAutocapitalization(.characters).autocorrectionDisabled()
+                    .font(.scaled(13, design: .monospaced)).foregroundStyle(D.paper)
+                    .padding(.horizontal, 14).frame(minHeight: 48)
+                    .liquidGlass(.rounded(17), interactive: false)
+                Button {
+                    let c = redeemCode; redeemCode = ""
+                    Task { await store.redeemInvite(c) }
+                } label: {
+                    Text(prefs.t("join")).font(.scaled(12, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.black).lineLimit(1).minimumScaleFactor(0.6)
+                        .padding(.horizontal, 12).frame(minHeight: 48)
+                        .liquidGlass(.capsule, tint: prefs.accent.opacity(0.9))
+                }.buttonStyle(PressStyle(enabled: prefs.animations))
+            }
+        }
+        .padding(12).liquidGlass(.rounded(17), interactive: false)
+    }
     private var chatCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("CHAT GLOBAL").font(.scaled(10, weight: .semibold, design: .monospaced))
+                Text(prefs.t("globalChat")).font(.scaled(10, weight: .semibold, design: .monospaced))
                     .tracking(1.6).foregroundStyle(prefs.accent)
                 Spacer()
-                smallBtn("[ ATUALIZAR ]", accent: false) { Task { await store.loadSocial() } }
+                smallBtn(prefs.t("refresh"), accent: false) { Task { await store.loadSocial() } }
             }
-            Text("publico pra quem tem conta. sem email exposto. denuncia esconde com 3 reports; bloquear some na hora.")
+            Text(prefs.t("chatNote"))
                 .font(.scaled(11)).foregroundStyle(D.muted)
             if store.chat.isEmpty {
-                Text("nenhuma mensagem ainda. diz oi *")
+                Text(prefs.t("noMessages"))
                     .font(.scaled(13)).foregroundStyle(D.muted)
             }
             ForEach(store.chat) { m in
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(m.mine == true ? "tu" : m.author)
+                        Text(m.mine == true ? prefs.t("you") : m.author)
                             .font(.scaled(11, weight: .semibold, design: .monospaced))
                             .foregroundStyle(m.mine == true ? prefs.accent : D.paper.opacity(0.75))
                         Text(chatTime(m.at)).font(.scaled(10, design: .monospaced))
@@ -2390,7 +2658,7 @@ struct SocialView: View {
                         Spacer()
                         if m.mine != true {
                             smallBtn("[ ! ]", accent: false) { Task { await store.reportChat(m) } }
-                            smallBtn("[ BLOQUEAR ]", accent: false) { Task { await store.blockChat(m) } }
+                            smallBtn(prefs.t("block"), accent: false) { Task { await store.blockChat(m) } }
                         }
                     }
                     Text(m.text).font(.scaled(14)).foregroundStyle(D.paper.opacity(0.92))
@@ -2399,7 +2667,7 @@ struct SocialView: View {
                 .padding(10).liquidGlass(.rounded(14), interactive: false)
             }
             HStack(spacing: 8) {
-                TextField("mensagem...", text: $draft, axis: .vertical)
+                TextField(prefs.t("message"), text: $draft, axis: .vertical)
                     .lineLimit(1...3)
                     .font(.scaled(14)).foregroundStyle(D.paper)
                     .padding(.horizontal, 14).padding(.vertical, 10)
@@ -2408,7 +2676,7 @@ struct SocialView: View {
                     let t = draft; draft = ""
                     Task { await store.sendChat(t) }
                 } label: {
-                    Text("[ ENVIAR ]").font(.scaled(12, weight: .bold, design: .monospaced))
+                    Text(prefs.t("send")).font(.scaled(12, weight: .bold, design: .monospaced))
                         .foregroundStyle(.black).lineLimit(1)
                         .padding(.horizontal, 12).frame(minHeight: 48)
                         .liquidGlass(.capsule, tint: prefs.accent.opacity(0.9))

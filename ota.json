@@ -1,10 +1,10 @@
 {
-  "configVersion": 2,
+  "configVersion": 3,
   "announcement": "",
   "tagline": "",
-  "latestVersion": "4.1.0",
-  "latestBuild": 46,
+  "latestVersion": "4.2.0",
+  "latestBuild": 47,
   "ipaUrl": "https://github.com/Kyoto-Designs/Suki-lembra/releases",
-  "updateNotes": "OTA + conta sem email + teclado fecha tocando fora",
+  "updateNotes": "i18n total + Memory Link link/codigo + Apple ID",
   "socialEnabled": true
 }
