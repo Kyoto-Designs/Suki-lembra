@@ -7,7 +7,10 @@ import PhotosUI
 import UIKit
 #endif
 
-// MARK: - [ Lembre ] 4.0 Social Digital Instrument (sobre 3.2-fixed)
+// MARK: - [ Lembre ] 4.1 OTA + conta sem email (sobre 4.0/3.2-fixed)
+// OTA: config remota (GitHub ota.json, fallback Cloudflare /ota) muda
+// anuncio/tagline/versao nova sem IPA novo. iOS nao troca binario OTA:
+// codigo novo = IPA novo, app avisa e abre o link da release.
 // Base 3.2 (a melhor, Pan) + P0: icone [ L ] valido, notificacoes por
 // diff com IDs estaveis, persistencia com backup, sync/delete testados.
 // UI 4.0 sobre a 3.2: tokens, grafite solido, glass so interativo,
@@ -19,6 +22,31 @@ import UIKit
 // Backend: lembre-api.pages.dev (Sync).
 
 private let apiBase = "https://lembre-api.lembre-pan.workers.dev"
+// OTA secreto/facil: editar ota.json no GitHub -> app pega na abertura.
+// URL nao aparece na UI. Fallback: Cloudflare /ota (mesmo JSON).
+private let otaURLs = [
+    "https://raw.githubusercontent.com/Kyoto-Designs/Suki-lembra/main/ota.json",
+    apiBase + "/ota",
+]
+struct OTAConfig: Codable, Equatable {
+    var configVersion: Int = 1
+    var announcement: String = ""
+    var tagline: String = ""
+    var latestVersion: String = ""
+    var latestBuild: Int = 0
+    var ipaUrl: String = ""
+    var updateNotes: String = ""
+    var socialEnabled: Bool = true
+}
+extension View {
+    /// Tocar fora de qualquer caixa fecha o teclado (sem bloquear botoes/scroll).
+    func dismissKeyboardOnTap() -> some View {
+        simultaneousGesture(TapGesture().onEnded {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
+                                            to: nil, from: nil, for: nil)
+        })
+    }
+}
 
 // Tokens 4.0 Digital Instrument — Lime Balanced
 enum D {
@@ -72,8 +100,8 @@ enum L {
     }
     private static let dict: [String: [String: String]] = [
         "tagline": ["pt": "teus lembretes, sempre contigo", "en": "your reminders, always with you", "de": "deine Erinnerungen, immer dabei", "it": "i tuoi promemoria, sempre con te", "es": "tus recordatorios, siempre contigo"],
-        "user": ["pt": "email", "en": "email", "de": "E-Mail", "it": "email", "es": "email"],
-        "emailOrUser": ["pt": "email (ou usuario antigo)", "en": "email (or old username)", "de": "E-Mail (oder alter Name)", "it": "email (o vecchio nome)", "es": "email (o usuario antiguo)"],
+        "user": ["pt": "usuario (sem email)", "en": "username (no email)", "de": "Benutzername", "it": "nome utente", "es": "usuario"],
+        "emailOrUser": ["pt": "usuario", "en": "username", "de": "Benutzername", "it": "nome utente", "es": "usuario"],
         "code": ["pt": "codigo de 6 digitos do email", "en": "6-digit code from email", "de": "6-stelliger Code aus der E-Mail", "it": "codice di 6 cifre via email", "es": "codigo de 6 digitos del email"],
         "sendCode": ["pt": "[ ENVIAR CODIGO ]", "en": "[ SEND CODE ]", "de": "[ CODE SENDEN ]", "it": "[ INVIA CODICE ]", "es": "[ ENVIAR CODIGO ]"],
         "verify": ["pt": "[ VERIFICAR E CRIAR ]", "en": "[ VERIFY + CREATE ]", "de": "[ PRUEFEN + ERSTELLEN ]", "it": "[ VERIFICA + CREA ]", "es": "[ VERIFICAR + CREAR ]"],
@@ -432,6 +460,30 @@ final class Store: ObservableObject {
     @Published var guest: Bool = UserDefaults.standard.bool(forKey: "lembre.guest")
     @Published var status: String = ""
     @Published var awaitingCode = false
+    @Published var ota = OTAConfig()
+    @Published var otaStatus = ""
+    var currentBuild: Int { Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0") ?? 0 }
+    var updateAvailable: Bool { ota.latestBuild > currentBuild && !ota.ipaUrl.isEmpty }
+    /// Busca config remota (GitHub -> Cloudflare), cache local offline.
+    func fetchOTA() async {
+        if let cached = UserDefaults.standard.data(forKey: "lembre.ota"),
+           let cfg = try? JSONDecoder().decode(OTAConfig.self, from: cached) { ota = cfg }
+        for u in otaURLs {
+            guard let url = URL(string: u) else { continue }
+            var req = URLRequest(url: url)
+            req.cachePolicy = .reloadIgnoringLocalCacheData
+            req.timeoutInterval = 8
+            if let (data, resp) = try? await URLSession.shared.data(for: req),
+               (resp as? HTTPURLResponse)?.statusCode == 200,
+               let cfg = try? JSONDecoder().decode(OTAConfig.self, from: data) {
+                ota = cfg
+                UserDefaults.standard.set(data, forKey: "lembre.ota")
+                otaStatus = "OTA \u{2713} v\(cfg.configVersion)"
+                return
+            }
+        }
+        otaStatus = "OTA \u{2717}"
+    }
     @Published var busy = false
     @Published var toast: String? = nil
     @Published var chat: [ChatMsg] = []
@@ -584,7 +636,7 @@ final class Store: ObservableObject {
     /// Login: email (contas novas) ou usuario (contas antigas).
     func login(identifier raw: String, password: String) async {
         let id = raw.trimmingCharacters(in: .whitespaces).lowercased()
-        guard id.count >= 3 else { status = "email invalido"; return }
+        guard id.count >= 3 else { status = "usuario: minimo 3 caracteres"; return }
         guard password.count >= 6 else { status = "senha: minimo 6 caracteres"; return }
         busy = true; status = "..."
         defer { busy = false }
@@ -599,7 +651,27 @@ final class Store: ObservableObject {
         } catch { status = "sem conexao, tenta de novo" }
     }
 
-    /// Criar conta passo 1: email unico + senha -> codigo por email.
+    /// Criar conta 4.1: usuario + senha, SEM email/codigo.
+    func register(username raw: String, password: String) async {
+        let user = raw.trimmingCharacters(in: .whitespaces).lowercased()
+        guard user.range(of: "^[a-z0-9._-]{3,24}$", options: .regularExpression) != nil else {
+            status = "usuario: 3-24 letras/numeros . _ -"; return
+        }
+        guard password.count >= 6 else { status = "senha: minimo 6 caracteres"; return }
+        busy = true; status = "..."
+        defer { busy = false }
+        do {
+            let body = try JSONSerialization.data(withJSONObject: ["username": user, "password": password, "deviceId": deviceId])
+            let data = try await request("/register", method: "POST", body: body)
+            let resp = try JSONDecoder().decode(AuthResponse.self, from: data)
+            guard let tok = resp.token, let name = resp.username else {
+                status = resp.error ?? "nao deu, tenta de novo"; return
+            }
+            await finishAuth(token: tok, name: name)
+        } catch { status = "sem conexao, tenta de novo" }
+    }
+
+    /// Legado (nao usado na UI 4.1): codigo por email.
     func requestCode(email raw: String, password: String) async {
         let email = raw.trimmingCharacters(in: .whitespaces).lowercased()
         guard email.contains("@"), email.contains(".") else { status = "email invalido"; return }
@@ -1066,6 +1138,7 @@ struct ContentView: View {
             } else {
                 VStack(spacing: 0) {
                     header
+                    otaBanner
                     Group {
                         if tab == 3 {
                             SettingsView(store: store, prefs: prefs)
@@ -1074,7 +1147,14 @@ struct ContentView: View {
                                 withAnimation(prefs.anim) { tab = 0 }
                             }
                         } else if tab == 1 {
-                            SocialView(store: store, prefs: prefs)
+                            if store.ota.socialEnabled {
+                                SocialView(store: store, prefs: prefs)
+                            } else {
+                                Text("[ SOCIAL pausado ]")
+                                    .font(.scaled(14, design: .monospaced))
+                                    .foregroundStyle(D.muted)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
                         } else {
                             HomeView(store: store, prefs: prefs) {
                                 withAnimation(prefs.anim) { tab = 2 }
@@ -1139,9 +1219,35 @@ struct ContentView: View {
             store.setupNotifications()
             store.reschedule()
         }
+        .dismissKeyboardOnTap()
         .task {
             store.prefs = prefs
+            await store.fetchOTA()
             if store.loggedIn { await store.pull(mergeLocal: true) }
+        }
+    }
+
+    @ViewBuilder private var otaBanner: some View {
+        if store.updateAvailable || !store.ota.announcement.isEmpty {
+            Button {
+                if store.updateAvailable, let u = URL(string: store.ota.ipaUrl) {
+                    UIApplication.shared.open(u)
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Text("[ * ]").font(.scaled(12, weight: .bold, design: .monospaced))
+                    Text(store.updateAvailable
+                         ? "nova versao \(store.ota.latestVersion) disponivel — toca pra baixar o IPA"
+                         : store.ota.announcement)
+                        .font(.scaled(12, design: .monospaced))
+                        .lineLimit(2).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(prefs.accent)
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .liquidGlass(.rounded(16), tint: prefs.accent.opacity(0.2), interactive: false)
+            }.buttonStyle(PressStyle(enabled: prefs.animations))
+            .padding(.top, 8)
         }
     }
 
@@ -1232,18 +1338,24 @@ struct LoginView: View {
                     .foregroundStyle(D.paper)
                     .lineLimit(1).minimumScaleFactor(0.6)
                     .offset(y: appeared ? 0 : 14).opacity(appeared ? 1 : 0)
-                Text(prefs.t("tagline"))
+                Text(store.ota.tagline.isEmpty ? prefs.t("tagline") : store.ota.tagline)
                     .font(.scaled(13, design: .monospaced))
                     .foregroundStyle(D.muted)
                     .multilineTextAlignment(.center)
                     .offset(y: appeared ? 0 : 14).opacity(appeared ? 1 : 0)
 
+                if !store.ota.announcement.isEmpty {
+                    Text(store.ota.announcement)
+                        .font(.scaled(12, design: .monospaced))
+                        .foregroundStyle(prefs.accent)
+                        .multilineTextAlignment(.center)
+                }
                 VStack(spacing: 12) {
                     TextField(register ? prefs.t("user") : prefs.t("emailOrUser"), text: $email)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .keyboardType(.emailAddress)
-                        .textContentType(.emailAddress)
+                        .keyboardType(.asciiCapable)
+                        .textContentType(.username)
                         .font(.scaled(16, design: .monospaced))
                         .foregroundStyle(D.paper)
                         .padding(.horizontal, 18).frame(minHeight: 54)
@@ -1254,53 +1366,27 @@ struct LoginView: View {
                         .foregroundStyle(D.paper)
                         .padding(.horizontal, 18).frame(minHeight: 54)
                         .liquidGlass(.rounded(19), interactive: false)
-                    if register && store.awaitingCode {
-                        TextField(prefs.t("code"), text: $code)
-                            .keyboardType(.numberPad)
-                            .textContentType(.oneTimeCode)
-                            .font(.scaled(20, weight: .bold, design: .monospaced))
-                            .foregroundStyle(D.paper)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 18).frame(minHeight: 54)
-                            .liquidGlass(.rounded(19), tint: prefs.accent.opacity(0.25), interactive: false)
-                            .transition(.opacity.combined(with: .move(edge: .top)))
-                    }
                 }
                 .padding(.top, 8)
                 .offset(y: appeared ? 0 : 18).opacity(appeared ? 1 : 0)
 
                 Button {
                     Task {
-                        if register && store.awaitingCode {
-                            await store.verifyCode(email: email, code: code)
-                        } else if register {
-                            await store.requestCode(email: email, password: password)
+                        if register {
+                            await store.register(username: email, password: password)
                         } else {
                             await store.login(identifier: email, password: password)
                         }
                     }
                 } label: {
                     Text(store.busy ? "[ ... ]"
-                         : (register ? (store.awaitingCode ? prefs.t("verify") : prefs.t("sendCode"))
-                                     : prefs.t("enter")))
+                         : (register ? prefs.t("create") : prefs.t("enter")))
                         .font(.scaled(15, weight: .bold, design: .monospaced))
                         .foregroundStyle(.black)
                         .lineLimit(1).minimumScaleFactor(0.6)
                         .frame(maxWidth: .infinity).frame(minHeight: 54)
                         .liquidGlass(.capsule, tint: prefs.accent.opacity(0.9))
                 }.buttonStyle(PressStyle(enabled: prefs.animations)).disabled(store.busy)
-
-                if register && store.awaitingCode {
-                    Button {
-                        Task { await store.requestCode(email: email, password: password) }
-                    } label: {
-                        Text(prefs.t("resend"))
-                            .font(.scaled(13, design: .monospaced))
-                            .foregroundStyle(D.paper.opacity(0.7))
-                            .padding(.horizontal, 16).frame(minHeight: 40)
-                            .liquidGlass(.capsule)
-                    }.buttonStyle(PressStyle(enabled: prefs.animations))
-                }
 
                 Button {
                     withAnimation(prefs.anim) { register.toggle(); store.awaitingCode = false }
@@ -1338,6 +1424,7 @@ struct LoginView: View {
             .padding(.vertical, 16)
         }
         .softEdges()
+        .scrollDismissesKeyboard(.interactively)
         .animation(prefs.animations ? .snappy(duration: 0.55) : nil, value: appeared)
         .animation(prefs.anim, value: store.awaitingCode)
         .onAppear { appeared = true }
@@ -1421,6 +1508,7 @@ struct HomeView: View {
             .padding(.bottom, 84)
         }
         .softEdges()
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private var greeting: some View {
@@ -1736,6 +1824,7 @@ struct MakeView: View {
             .padding(.bottom, 96)
         }
         .softEdges()
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private func sectionLabel(_ text: String) -> some View {
@@ -1785,7 +1874,7 @@ struct SettingsView: View {
                         .foregroundStyle(prefs.accent)
                 }
 
-                Text("[LBR] LEMBRE · 4.0 SOCIAL INSTRUMENT\nfeito pra lembrar.")
+                Text("[LBR] LEMBRE · 4.1 OTA\nfeito pra lembrar. " + store.otaStatus)
                     .font(.scaled(11, design: .monospaced))
                     .foregroundStyle(D.paper.opacity(0.35))
                     .padding(.top, 10)
@@ -1796,6 +1885,7 @@ struct SettingsView: View {
             .padding(.bottom, 84)
         }
         .softEdges()
+        .scrollDismissesKeyboard(.interactively)
     }
 
     // Perfil personalizavel
@@ -2024,6 +2114,9 @@ struct SettingsView: View {
                 .lineLimit(1).truncationMode(.middle)
             Text(store.loggedIn ? prefs.t("cloudData") : prefs.t("localData"))
                 .font(.scaled(12)).foregroundStyle(D.paper.opacity(0.5))
+            settingButton("[ ATUALIZAR OTA ] " + store.otaStatus, tint: nil, dark: false) {
+                Task { await store.fetchOTA(); store.showToast(store.otaStatus) }
+            }
             if store.loggedIn {
                 Text("DEVICE IDENTITY · \(store.deviceSlots)/2 contas neste aparelho" +
                      (store.deviceCooldown > Date().timeIntervalSince1970 * 1000
@@ -2159,6 +2252,7 @@ struct SocialView: View {
             .padding(.bottom, 84)
         }
         .softEdges()
+        .scrollDismissesKeyboard(.interactively)
         .task {
             await store.loadSocial()
             while !Task.isCancelled {
@@ -2205,7 +2299,7 @@ struct SocialView: View {
             Text("MEMORY LINK").font(.scaled(10, weight: .semibold, design: .monospaced))
                 .tracking(1.6).foregroundStyle(prefs.accent)
             HStack(spacing: 8) {
-                TextField("email/usuario da pessoa", text: $inviteTo)
+                TextField("usuario da pessoa", text: $inviteTo)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .font(.scaled(14, design: .monospaced)).foregroundStyle(D.paper)
                     .padding(.horizontal, 14).frame(minHeight: 48)
