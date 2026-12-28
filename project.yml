@@ -13,10 +13,6 @@ targets:
           - Assets.xcassets
       - path: SukiLembra/Assets.xcassets
         buildPhase: resources
-    entitlements:
-      path: SukiLembra/SukiLembra.entitlements
-      properties:
-        com.apple.developer.applesignin: [Default]
     dependencies:
       - target: LembreWidget
         embed: true
@@ -79,8 +75,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kyoto.sukilembra
-        MARKETING_VERSION: "4.2.0"
-        CURRENT_PROJECT_VERSION: "47"
+        MARKETING_VERSION: "4.2.1"
+        CURRENT_PROJECT_VERSION: "48"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -103,8 +99,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.kyoto.sukilembra.widget
-        MARKETING_VERSION: "4.2.0"
-        CURRENT_PROJECT_VERSION: "47"
+        MARKETING_VERSION: "4.2.1"
+        CURRENT_PROJECT_VERSION: "48"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: YES

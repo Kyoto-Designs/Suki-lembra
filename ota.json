@@ -1,10 +1,10 @@
 {
-  "configVersion": 5,
+  "configVersion": 6,
   "announcement": "",
   "tagline": "",
-  "latestVersion": "4.2.0",
-  "latestBuild": 47,
+  "latestVersion": "4.2.1",
+  "latestBuild": 48,
   "ipaUrl": "https://github.com/Kyoto-Designs/Suki-lembra/releases",
-  "updateNotes": "i18n total + Memory Link link/codigo + Apple ID",
+  "updateNotes": "4.2.1: removido Apple ID (sem Face ID no cert compartilhado)",
   "socialEnabled": true
 }

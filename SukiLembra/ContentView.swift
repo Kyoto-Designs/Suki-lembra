@@ -3,12 +3,11 @@ import Combine
 import UserNotifications
 import ActivityKit
 import PhotosUI
-import AuthenticationServices
 #if canImport(UIKit)
 import UIKit
 #endif
 
-// MARK: - [ Lembre ] 4.2 i18n total + Memory Link link/codigo + Apple ID
+// MARK: - [ Lembre ] 4.2.1 sem Apple ID (entitlement ausente no cert compartilhado)
 // 4.1 OTA + conta sem email (sobre 4.0/3.2-fixed)
 // OTA: config remota (GitHub ota.json, fallback Cloudflare /ota) muda
 // anuncio/tagline/versao nova sem IPA novo. iOS nao troca binario OTA:
@@ -1561,32 +1560,6 @@ struct LoginView: View {
                         .liquidGlass(.capsule, tint: prefs.accent.opacity(0.9))
                 }.buttonStyle(PressStyle(enabled: prefs.animations)).disabled(store.busy)
 
-                SignInWithAppleButton(.signIn) { request in
-                    request.requestedScopes = [.fullName]
-                } onCompletion: { result in
-                    switch result {
-                    case .success(let auth):
-                        if let cred = auth.credential as? ASAuthorizationAppleIDCredential,
-                           let data = cred.identityToken,
-                           let token = String(data: data, encoding: .utf8) {
-                            let name = [cred.fullName?.givenName, cred.fullName?.familyName]
-                                .compactMap { $0 }.joined(separator: " ")
-                            Task { await store.loginWithApple(idToken: token, fullName: name) }
-                        } else {
-                            store.status = prefs.t("appleNote")
-                        }
-                    case .failure:
-                        // Sem entitlement no perfil que assinou = iOS recusa.
-                        store.status = prefs.t("appleNote")
-                    }
-                }
-                .signInWithAppleButtonStyle(.white)
-                .frame(maxWidth: .infinity).frame(height: 50)
-                .clipShape(Capsule())
-                Text(prefs.t("appleNote"))
-                    .font(.scaled(10, design: .monospaced))
-                    .foregroundStyle(D.paper.opacity(0.4))
-                    .multilineTextAlignment(.center)
 
                 Button {
                     withAnimation(prefs.anim) { register.toggle(); store.awaitingCode = false }
@@ -2074,7 +2047,7 @@ struct SettingsView: View {
                         .foregroundStyle(prefs.accent)
                 }
 
-                Text("[LBR] LEMBRE · 4.2\n" + prefs.t("madeToRemember") + " " + store.otaStatus)
+                Text("[LBR] LEMBRE · 4.2.1\n" + prefs.t("madeToRemember") + " " + store.otaStatus)
                     .font(.scaled(11, design: .monospaced))
                     .foregroundStyle(D.paper.opacity(0.35))
                     .padding(.top, 10)
