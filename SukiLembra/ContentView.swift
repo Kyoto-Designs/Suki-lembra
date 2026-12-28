@@ -1386,7 +1386,7 @@ struct LoginView: View {
                 VStack(spacing: 12) {
                     TextField("", text: $email,
                               prompt: Text(register ? prefs.t("user") : prefs.t("emailOrUser"))
-                                .foregroundStyle(.white.opacity(0.62)))
+                                .foregroundColor(lembreMuted))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.emailAddress)
@@ -1397,7 +1397,7 @@ struct LoginView: View {
                         .liquidGlass(.rounded(19), interactive: false)
                     SecureField("", text: $password,
                                 prompt: Text(prefs.t("pass"))
-                                    .foregroundStyle(.white.opacity(0.62)))
+                                    .foregroundColor(lembreMuted))
                         .textContentType(register ? .newPassword : .password)
                         .font(.scaled(16, design: .monospaced))
                         .foregroundStyle(lembreText)
@@ -1563,12 +1563,11 @@ struct OrbitDayView: View {
                             .rotationEffect(.degrees(frac(of: r.date, cal: cal) * 360))
                     }
                     ForEach(Array([("00", 0.0), ("06", 90.0), ("12", 180.0), ("18", 270.0)].enumerated()), id: \.offset) { _, pair in
-                        let label = pair.0; let deg = pair.1
-                        Text(label)
+                        Text(pair.0)
                             .font(.scaled(7, weight: .semibold, design: .monospaced))
                             .foregroundStyle(lembreMuted)
                             .offset(y: -40)
-                            .rotationEffect(.degrees(deg))
+                            .rotationEffect(.degrees(pair.1))
                     }
                     Text("[ * ]")
                         .font(.scaled(13, weight: .bold, design: .monospaced))
@@ -1928,17 +1927,17 @@ struct MakeView: View {
                     .tracking(1.6).foregroundStyle(lembreMuted).padding(.top, 18)
                 sectionLabel("[01] " + prefs.t("what"))
                 // Titulo e a estrela: tipografia grande, sem capsula.
-                TextField("", text: $title, axis: .vertical,
+                TextField("", text: $title,
                           prompt: Text(prefs.t("what"))
-                            .foregroundStyle(lembreMuted))
+                            .foregroundColor(lembreMuted))
                     .font(.scaled(30, weight: .semibold)).foregroundStyle(lembreText)
-                    .lineLimit(1...3)
+                    .lineLimit(1)
                     .padding(.vertical, 10)
                 Rectangle().fill(.white.opacity(0.18)).frame(height: 1)
                 // Nota discreta, secundaria.
                 TextField("", text: $note,
                           prompt: Text(prefs.t("note"))
-                            .foregroundStyle(lembreMuted))
+                            .foregroundColor(lembreMuted))
                     .font(.scaled(14)).foregroundStyle(.white.opacity(0.85))
                     .padding(.vertical, 4)
 
@@ -1976,23 +1975,22 @@ struct MakeView: View {
                 HStack(spacing: 8) {
                     ForEach(Array([("none", prefs.t("once")), ("daily", prefs.t("daily")),
                              ("weekly", prefs.t("weekly"))].enumerated()), id: \.offset) { _, pair in
-                        let rule = pair.0; let label = pair.1
                         Button {
                             withAnimation(prefs.anim) {
-                                repeatRule = rule
-                                if rule == "weekly" && weekdays.isEmpty {
+                                repeatRule = pair.0
+                                if pair.0 == "weekly" && weekdays.isEmpty {
                                     weekdays = [Calendar.current.component(.weekday, from: date)]
                                 }
                             }
                             prefs.buzz()
                         } label: {
-                            Text(label)
+                            Text(pair.1)
                                 .font(.scaled(12, weight: .bold, design: .monospaced))
-                                .foregroundStyle(repeatRule == rule ? .black : .white.opacity(0.75))
+                                .foregroundStyle(repeatRule == pair.0 ? .black : .white.opacity(0.75))
                                 .lineLimit(1).minimumScaleFactor(0.6)
                                 .frame(maxWidth: .infinity).frame(minHeight: 40)
                                 .liquidGlass(.capsule,
-                                             tint: repeatRule == rule ? prefs.accent.opacity(0.9) : nil)
+                                             tint: repeatRule == pair.0 ? prefs.accent.opacity(0.9) : nil)
                         }.buttonStyle(PressStyle(enabled: prefs.animations))
                     }
                 }
