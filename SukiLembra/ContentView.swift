@@ -939,21 +939,7 @@ final class Store: ObservableObject {
         UNUserNotificationCenter.current().setBadgeCount(count) { _ in }
     }
 
-    
-struct ChatMsg: Codable, Identifiable, Equatable {
-    var id: String; var author: String; var authorId: String
-    var text: String; var at: Double; var mine: Bool?
-}
-struct ChatResponse: Decodable { var messages: [ChatMsg]?; var error: String? }
-struct ChatPostResponse: Decodable { var ok: Bool?; var message: ChatMsg?; var error: String? }
-struct LinkRec: Codable, Identifiable, Equatable {
-    var id: String; var other: String; var otherName: String
-    var status: String; var direction: String; var shared: [Reminder]
-}
-struct LinksResponse: Decodable { var links: [LinkRec]?; var error: String? }
-struct LinkResponse: Decodable { var ok: Bool?; var link: LinkRec?; var error: String? }
-
-// MARK: Live Activity (Dynamic Island / tela bloqueada)
+    // MARK: Live Activity (Dynamic Island / tela bloqueada)
 
     private func liveState(doneTitle: String? = nil) -> LembreAttributes.ContentState? {
         if let doneTitle {
